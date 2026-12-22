@@ -35,9 +35,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rafeek.app.BuildConfig
+import com.rafeek.app.core.update.UpdateUiState
+import com.rafeek.app.domain.ProtectionWindowEngine
 import com.rafeek.app.ui.RafeekUiState
 import com.rafeek.app.ui.RafeekViewModel
 import com.rafeek.app.ui.components.SectionCard
+import com.rafeek.app.ui.components.UpdateDownloadBanner
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -48,10 +53,12 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val updateState by vm.updateState.collectAsStateWithLifecycle()
 
     var pinDraft by remember { mutableStateOf("") }
     var backupPass by remember { mutableStateOf("") }
     var reasonDraft by remember(state.prefs.reasonCardText) { mutableStateOf(state.prefs.reasonCardText) }
+    var repoDraft by remember(state.prefs.githubRepo) { mutableStateOf(state.prefs.githubRepo) }
     var confirmWipe by remember { mutableStateOf(false) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
 
@@ -77,13 +84,92 @@ fun SettingsScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
+        item(key = "header") {
             Text("الإعدادات والخصوصية", style = MaterialTheme.typography.displaySmall)
-            Text("أوفلاين 100% — بدون صلاحية إنترنت، بدون حسابات، بدون تتبع.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+            Text(
+                "كل بيانات التعافي محلية ومشفرة 100%. الاتصال بالإنترنت مخصص فقط لفحص تحديثات GitHub عند تفعيله.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
         }
 
-        // Appearance & Discretion
-        item {
+        // In-App GitHub Updater
+        item(key = "updater") {
+            SectionCard {
+                Text("تحديثات التطبيق (v${BuildConfig.VERSION_NAME})", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "تحميل وتثبيت مباشر داخل التطبيق مع إشعار وشريط تقدم — بدون خروج للمتصفح أو GitHub.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = repoDraft,
+                    onValueChange = { repoDraft = it },
+                    label = { Text("مستودع GitHub (مثال: user/rafeek)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                )
+                Spacer(Modifier.height(6.dp))
+                ToggleRow("فحص تلقائي عند فتح التطبيق", state.prefs.autoCheckUpdates) {
+                    vm.setGithubRepo(repoDraft)
+                    vm.setAutoCheckUpdates(it)
+                }
+                Spacer(Modifier.height(6.dp))
+                Button(
+                    onClick = {
+                        vm.setGithubRepo(repoDraft)
+                        vm.checkForUpdateNow(repoDraft)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("فحص التحديثات الآن")
+                }
+                when (val u = updateState) {
+                    is UpdateUiState.Checking -> Text("جارٍ الفحص...", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
+                    is UpdateUiState.UpToDate -> Text("لديك أحدث إصدار بالفعل.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                    is UpdateUiState.Error -> Text(u.messageAr, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.tertiary)
+                    else -> Unit
+                }
+                Spacer(Modifier.height(8.dp))
+                UpdateDownloadBanner(
+                    updateState = updateState,
+                    onStartDownload = { ver, url -> vm.startUpdateDownload(ver, url) },
+                    onInstallNow = { vm.installReadyUpdate() }
+                )
+            }
+        }
+
+        // Feature #1: Offline Egypt Prayer Times Calculator & Display
+        item(key = "prayer_times") {
+            val ps = state.prefs.prayerSchedule
+            SectionCard {
+                Text("مواقيت الصلاة (حساب أوفلاين لمصر)", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "الفجر: ${ProtectionWindowEngine.formatTime(ps.fajrHour, ps.fajrMinute)}  •  " +
+                        "الظهر: ${ProtectionWindowEngine.formatTime(ps.dhuhrHour, ps.dhuhrMinute)}  •  " +
+                        "العصر: ${ProtectionWindowEngine.formatTime(ps.asrHour, ps.asrMinute)}\n" +
+                        "المغرب: ${ProtectionWindowEngine.formatTime(ps.maghribHour, ps.maghribMinute)}  •  " +
+                        "العشاء: ${ProtectionWindowEngine.formatTime(ps.ishaHour, ps.ishaMinute)}",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = { vm.autoCalculateEgyptPrayerTimes() },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("حساب تلقائي أوفلاين لتوقيت مصر وتحديث التذكيرات")
+                }
+            }
+        }
+
+        item(key = "appearance") {
             SectionCard {
                 Text("المظهر والخصوصية", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(6.dp))
@@ -93,8 +179,7 @@ fun SettingsScreen(
             }
         }
 
-        // PIN & Biometric
-        item {
+        item(key = "lock") {
             SectionCard {
                 Text("قفل التطبيق (PIN وبصمة)", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(8.dp))
@@ -109,42 +194,29 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(14.dp)
                         )
-                        Button(
-                            onClick = { if (pinDraft.length >= 4) { vm.enablePin(pinDraft); pinDraft = "" } },
-                            shape = RoundedCornerShape(12.dp)
-                        ) { Text("تفعيل") }
+                        Button(onClick = { if (pinDraft.length >= 4) { vm.enablePin(pinDraft); pinDraft = "" } }, shape = RoundedCornerShape(12.dp)) {
+                            Text("تفعيل")
+                        }
                     }
                 } else {
                     ToggleRow("فتح بالبصمة", state.prefs.biometricEnabled) { vm.setBiometric(it) }
                     Spacer(Modifier.height(6.dp))
-                    OutlinedButton(onClick = { vm.disablePin() }, shape = RoundedCornerShape(12.dp)) {
-                        Text("إيقاف رمز PIN")
-                    }
+                    OutlinedButton(onClick = { vm.disablePin() }, shape = RoundedCornerShape(12.dp)) { Text("إيقاف رمز PIN") }
                 }
             }
         }
 
-        // Reason Card Editor
-        item {
+        item(key = "reason_card") {
             SectionCard {
                 Text("كارت السبب (يظهر في شاشة الموجة)", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = reasonDraft,
-                    onValueChange = { reasonDraft = it },
-                    minLines = 2,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp)
-                )
+                OutlinedTextField(value = reasonDraft, onValueChange = { reasonDraft = it }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
                 Spacer(Modifier.height(6.dp))
-                Button(onClick = { vm.setReasonCard(reasonDraft) }, shape = RoundedCornerShape(12.dp)) {
-                    Text("حفظ كارت السبب")
-                }
+                Button(onClick = { vm.setReasonCard(reasonDraft) }, shape = RoundedCornerShape(12.dp)) { Text("حفظ كارت السبب") }
             }
         }
 
-        // Encrypted Backup Export / Import
-        item {
+        item(key = "backup") {
             SectionCard {
                 Text("نسخة احتياطية مشفّرة (AES-256-GCM)", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(6.dp))
@@ -175,19 +247,15 @@ fun SettingsScreen(
                                     }
                                     context.startActivity(Intent.createChooser(share, "حفظ النسخة المشفّرة"))
                                     statusMsg = "تم تجهيز النسخة المشفّرة"
-                                }.onFailure {
-                                    statusMsg = "أدخل كلمة مرور من 4 أحرف على الأقل"
-                                }
+                                }.onFailure { statusMsg = "أدخل كلمة مرور من 4 أحرف على الأقل" }
                             }
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp)
                     ) { Text("تصدير مشفّر") }
-                    OutlinedButton(
-                        onClick = { importLauncher.launch(arrayOf("*/*")) },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
-                    ) { Text("استيراد مشفّر") }
+                    OutlinedButton(onClick = { importLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
+                        Text("استيراد مشفّر")
+                    }
                 }
                 statusMsg?.let {
                     Spacer(Modifier.height(6.dp))
@@ -196,27 +264,24 @@ fun SettingsScreen(
             }
         }
 
-        // Full Local Wipe
-        item {
+        item(key = "wipe") {
             SectionCard {
                 Text("حذف كامل للبيانات المحلية", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.error)
                 Spacer(Modifier.height(6.dp))
-                Button(
-                    onClick = { confirmWipe = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    shape = RoundedCornerShape(12.dp)
-                ) { Text("حذف كل شيء من الجهاز") }
+                Button(onClick = { confirmWipe = true }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error), shape = RoundedCornerShape(12.dp)) {
+                    Text("حذف كل شيء من الجهاز")
+                }
             }
         }
 
-        item { Spacer(Modifier.height(80.dp)) }
+        item(key = "bottom_pad") { Spacer(Modifier.height(16.dp)) }
     }
 
     if (confirmWipe) {
         AlertDialog(
             onDismissRequest = { confirmWipe = false },
             title = { Text("تأكيد الحذف الكامل") },
-            text = { Text("سيتم حذف جميع السجلات والتسجيلات الصوتية والإعدادات من هذا الجهاز نهائيًا. لا يمكن التراجع.") },
+            text = { Text("سيتم حذف جميع السجلات والتسجيلات الصوتية والإعدادات من هذا الجهاز نهائيًا.") },
             confirmButton = {
                 TextButton(onClick = { vm.wipeAllData(); confirmWipe = false }) {
                     Text("حذف نهائي", color = MaterialTheme.colorScheme.error)
@@ -231,11 +296,7 @@ fun SettingsScreen(
 
 @Composable
 private fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onChange)
     }

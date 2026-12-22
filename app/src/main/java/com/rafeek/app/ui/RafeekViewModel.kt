@@ -25,9 +25,13 @@ import com.rafeek.app.core.data.UserPreferences
 import com.rafeek.app.core.data.WaveLogEntity
 import com.rafeek.app.core.security.BackupManager
 import com.rafeek.app.core.security.SecurityManager
+import com.rafeek.app.core.update.InAppUpdateManager
+import com.rafeek.app.core.update.UpdateUiState
+import com.rafeek.app.domain.BlockerPreset
 import com.rafeek.app.domain.CumulativeMetrics
 import com.rafeek.app.domain.DaySnapshot
 import com.rafeek.app.domain.DescriptiveCorrelations
+import com.rafeek.app.domain.EgyptPrayerCalculator
 import com.rafeek.app.domain.HeatmapDayCell
 import com.rafeek.app.domain.MetricsAndHeatmapEngine
 import com.rafeek.app.domain.PrayerScheduleConfig
@@ -36,6 +40,7 @@ import com.rafeek.app.domain.ReportFieldOptions
 import com.rafeek.app.domain.RequestStatus
 import com.rafeek.app.domain.SlipRecordState
 import com.rafeek.app.domain.SlipUndoEngine
+import com.rafeek.app.domain.SmartToolSuggester
 import com.rafeek.app.domain.WaveTimestamp
 import com.rafeek.app.domain.WeakenActionType
 import com.rafeek.app.domain.WeakenDelayEngine
@@ -52,6 +57,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 
 @Immutable
 data class RafeekUiState(
@@ -73,7 +79,8 @@ data class RafeekUiState(
     val metrics: CumulativeMetrics = MetricsAndHeatmapEngine.computeCumulativeMetrics(emptyList(), emptyList(), emptyList()),
     val heatmapCells: List<HeatmapDayCell> = emptyList(),
     val correlations: DescriptiveCorrelations = MetricsAndHeatmapEngine.computeCorrelations(emptyList(), emptyList()),
-    val rankedWaveTools: List<String> = StaticArabicContent.WAVE_TOOLS
+    val rankedWaveTools: List<String> = StaticArabicContent.WAVE_TOOLS,
+    val suggestedTool: SmartToolSuggester.ToolSuggestion = SmartToolSuggester.suggestForHour(LocalTime.now().hour, emptyList())
 )
 
 class RafeekViewModel(application: Application) : AndroidViewModel(application) {
@@ -86,17 +93,22 @@ class RafeekViewModel(application: Application) : AndroidViewModel(application) 
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
-    // Pre-loaded asynchronously off the UI thread to eliminate Blocker tab freeze
     private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
     val installedApps: StateFlow<List<InstalledAppInfo>> = _installedApps.asStateFlow()
 
-    private val _permissionHealth = MutableStateFlow(
-        PermissionHealth(false, false, false, false, false)
-    )
+    private val _permissionHealth = MutableStateFlow(PermissionHealth(false, false, false, false, false))
     val permissionHealth: StateFlow<PermissionHealth> = _permissionHealth.asStateFlow()
+
+    val updateState: StateFlow<UpdateUiState> = InAppUpdateManager.state
 
     init {
         refreshBlockerEnvironment()
+        viewModelScope.launch {
+            val p = prefs.getOnce()
+            if (p.autoCheckUpdates && p.githubRepo.isNotBlank()) {
+                InAppUpdateManager.checkForUpdate(getApplication(), p.githubRepo)
+            }
+        }
     }
 
     fun refreshBlockerEnvironment() {
@@ -161,8 +173,8 @@ class RafeekViewModel(application: Application) : AndroidViewModel(application) 
         val heatmap = MetricsAndHeatmapEngine.buildCompassionateHeatmap(snapshots, LocalDate.now(), 28)
         val corr = MetricsAndHeatmapEngine.computeCorrelations(snapshots, waveTs)
         val ranked = MetricsAndHeatmapEngine.rankToolsByEffectiveness(StaticArabicContent.WAVE_TOOLS, waveTs)
+        val suggested = SmartToolSuggester.suggestForHour(LocalTime.now().hour, waveTs)
 
-        // Decrypt off main thread ONCE per DB update (never inside LazyColumn items!)
         val decryptedPatterns = patterns.associate { it.id to SecurityManager.decryptLocal(it.bodyEncrypted) }
         val decryptedDeep = deep.associate { it.promptKey to SecurityManager.decryptLocal(it.answerEncrypted) }
 
@@ -185,7 +197,8 @@ class RafeekViewModel(application: Application) : AndroidViewModel(application) 
             metrics = metrics,
             heatmapCells = heatmap,
             correlations = corr,
-            rankedWaveTools = ranked
+            rankedWaveTools = ranked,
+            suggestedTool = suggested
         )
     }
         .flowOn(Dispatchers.Default)
@@ -226,6 +239,31 @@ class RafeekViewModel(application: Application) : AndroidViewModel(application) 
         prefs.setProtectionWindowEnabled(enabled)
     }
 
+    // --- In-App Updater ---
+    fun setGithubRepo(repo: String) = viewModelScope.launch { prefs.setGithubRepo(repo) }
+    fun setAutoCheckUpdates(enabled: Boolean) = viewModelScope.launch { prefs.setAutoCheckUpdates(enabled) }
+    fun checkForUpdateNow(repoOverride: String? = null) = viewModelScope.launch {
+        val repo = (repoOverride ?: prefs.getOnce().githubRepo).trim()
+        InAppUpdateManager.checkForUpdate(getApplication(), repo)
+    }
+    fun startUpdateDownload(versionName: String, apkUrl: String) = viewModelScope.launch {
+        InAppUpdateManager.downloadAndPrepareInstall(getApplication(), versionName, apkUrl)
+    }
+    fun installReadyUpdate() {
+        val st = updateState.value
+        if (st is UpdateUiState.ReadyToInstall) {
+            InAppUpdateManager.installApk(getApplication(), st.apkFile)
+        }
+    }
+
+    // --- Egypt Offline Prayer Times ---
+    fun autoCalculateEgyptPrayerTimes() = viewModelScope.launch {
+        val calc = EgyptPrayerCalculator.calculateForDate(LocalDate.now())
+        prefs.setPrayerSchedule(calc)
+        GuardianScheduler.scheduleAllDailyReminders(getApplication())
+        showToast("تم حساب مواقيت الصلاة أوفلاين لمصر وتحديث التذكيرات")
+    }
+
     // --- Daily Check-in ---
     fun updateTodayCheckIn(transform: (DailyCheckInEntity) -> DailyCheckInEntity) = viewModelScope.launch {
         val key = LocalDate.now().toString()
@@ -236,9 +274,7 @@ class RafeekViewModel(application: Application) : AndroidViewModel(application) 
 
     fun saveEveningNote(text: String, hardDay: Boolean) = viewModelScope.launch {
         val enc = SecurityManager.encryptLocal(text)
-        updateTodayCheckIn {
-            it.copy(eveningNoteEncrypted = enc, hardDayMode = hardDay)
-        }
+        updateTodayCheckIn { it.copy(eveningNoteEncrypted = enc, hardDayMode = hardDay) }
         showToast("تم حفظ الجرد المسائي محليًا ومشفرًا")
     }
 
@@ -314,12 +350,25 @@ class RafeekViewModel(application: Application) : AndroidViewModel(application) 
         dao.updateSlip(updated)
     }
 
-    // --- Blocker & 24h Cooling-Off Rule ---
+    // --- Blocker & 1-Tap Presets ---
     fun addBlockerRuleImmediately(ruleType: String, value: String, label: String) = viewModelScope.launch {
         val clean = value.trim()
         if (clean.isBlank()) return@launch
         dao.insertRule(BlockerRuleEntity(ruleType = ruleType, value = clean, label = label.ifBlank { clean }))
         showToast("تم تقوية الحماية فورًا")
+    }
+
+    fun applyBlockerPreset(preset: BlockerPreset) = viewModelScope.launch {
+        val existing = dao.getAllRulesOnce().map { "${it.ruleType}:${it.value.lowercase()}" }.toSet()
+        var added = 0
+        preset.items.forEach { item ->
+            val key = "${item.ruleType}:${item.value.lowercase()}"
+            if (key !in existing) {
+                dao.insertRule(BlockerRuleEntity(ruleType = item.ruleType, value = item.value, label = item.label))
+                added += 1
+            }
+        }
+        showToast(if (added > 0) "تم تفعيل «${preset.titleAr}» ($added قاعدة جديدة)" else "القالب مفعّل بالفعل")
     }
 
     fun requestWeakenAction(actionType: WeakenActionType, targetValue: String, label: String) = viewModelScope.launch {

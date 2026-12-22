@@ -44,9 +44,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -56,6 +56,7 @@ import com.rafeek.app.ui.RafeekUiState
 import com.rafeek.app.ui.RafeekViewModel
 import com.rafeek.app.ui.components.ArabicEmotionWheel
 import com.rafeek.app.ui.components.BreathingWaveOrb
+import com.rafeek.app.ui.components.CalmTasbihCard
 import com.rafeek.app.ui.components.FocusRippleGame
 import com.rafeek.app.ui.components.SectionCard
 import kotlinx.coroutines.delay
@@ -115,7 +116,7 @@ fun WaveScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
+        item(key = "header") {
             Text("موجة دلوقتي", style = MaterialTheme.typography.displaySmall)
             Text(
                 "التأجيل إنجاز. 90 ثانية تكفي لكسر الاندفاع وإعادة قرارك ليدك.",
@@ -124,8 +125,7 @@ fun WaveScreen(
             )
         }
 
-        // Breathing Orb + Timer
-        item {
+        item(key = "orb") {
             SectionCard {
                 Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     BreathingWaveOrb(
@@ -166,8 +166,7 @@ fun WaveScreen(
             }
         }
 
-        // Reason Card + Self-Voice Message
-        item {
+        item(key = "reason") {
             SectionCard(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)) {
                 Text("كارت السبب — لماذا أختار التعافي؟", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.secondary)
                 Spacer(Modifier.height(6.dp))
@@ -198,13 +197,8 @@ fun WaveScreen(
                     if (state.prefs.selfVoicePath.isNotBlank()) {
                         Button(
                             onClick = {
-                                if (isPlaying) {
-                                    vm.voiceManager.stopPlaying()
-                                    isPlaying = false
-                                } else {
-                                    isPlaying = true
-                                    vm.voiceManager.play(state.prefs.selfVoicePath) { isPlaying = false }
-                                }
+                                if (isPlaying) { vm.voiceManager.stopPlaying(); isPlaying = false }
+                                else { isPlaying = true; vm.voiceManager.play(state.prefs.selfVoicePath) { isPlaying = false } }
                             },
                             shape = RoundedCornerShape(14.dp)
                         ) {
@@ -217,8 +211,12 @@ fun WaveScreen(
             }
         }
 
-        // Arabic Emotion Wheel
-        item {
+        // Feature #3: Calm digital Tasbih (haptic Istighfar / Dhikr)
+        item(key = "tasbih") {
+            CalmTasbihCard()
+        }
+
+        item(key = "wheel") {
             SectionCard {
                 Text("سمِّ الشعور الحقيقي (عجلة المشاعر)", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(6.dp))
@@ -233,8 +231,7 @@ fun WaveScreen(
             }
         }
 
-        // Tools ranked by what worked best for user
-        item {
+        item(key = "tools") {
             SectionCard {
                 Text("الأدوات (مرتّبة بما ينجح معك)", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(8.dp))
@@ -268,8 +265,7 @@ fun WaveScreen(
             }
         }
 
-        // Wrap-up: log wave + share to companion
-        item {
+        item(key = "wrapup") {
             SectionCard {
                 Text("توثيق سريع بعد الموجة", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(8.dp))
@@ -324,6 +320,6 @@ fun WaveScreen(
             }
         }
 
-        item { Spacer(Modifier.height(80.dp)) }
+        item(key = "bottom_pad") { Spacer(Modifier.height(16.dp)) }
     }
 }

@@ -39,7 +39,9 @@ data class UserPrefsState(
     val lastDeepInventoryPromptKey: String = "",
     val dailyBaselineMinutes: Int = 45,
     val prayerSchedule: PrayerScheduleConfig = PrayerScheduleConfig(),
-    val lastAbsencePromptMs: Long = 0L
+    val lastAbsencePromptMs: Long = 0L,
+    val githubRepo: String = "",
+    val autoCheckUpdates: Boolean = false
 )
 
 class UserPreferences(private val context: Context) {
@@ -77,6 +79,8 @@ class UserPreferences(private val context: Context) {
         val ISHA_H = intPreferencesKey("isha_h")
         val ISHA_M = intPreferencesKey("isha_m")
         val LAST_ABSENCE_MS = longPreferencesKey("last_absence_ms")
+        val GITHUB_REPO = stringPreferencesKey("github_repo")
+        val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
     }
 
     val state: Flow<UserPrefsState> = context.dataStore.data.map { p ->
@@ -115,7 +119,9 @@ class UserPreferences(private val context: Context) {
                 ishaHour = p[Keys.ISHA_H] ?: 18,
                 ishaMinute = p[Keys.ISHA_M] ?: 30
             ),
-            lastAbsencePromptMs = p[Keys.LAST_ABSENCE_MS] ?: 0L
+            lastAbsencePromptMs = p[Keys.LAST_ABSENCE_MS] ?: 0L,
+            githubRepo = p[Keys.GITHUB_REPO] ?: "",
+            autoCheckUpdates = p[Keys.AUTO_CHECK_UPDATES] ?: false
         )
     }
 
@@ -145,6 +151,8 @@ class UserPreferences(private val context: Context) {
     suspend fun setLastDeepPrompt(key: String) = context.dataStore.edit { it[Keys.LAST_DEEP_PROMPT] = key }
     suspend fun setBiometricEnabled(enabled: Boolean) = context.dataStore.edit { it[Keys.BIOMETRIC_ENABLED] = enabled }
     suspend fun setLastAbsencePromptMs(ms: Long) = context.dataStore.edit { it[Keys.LAST_ABSENCE_MS] = ms }
+    suspend fun setGithubRepo(repo: String) = context.dataStore.edit { it[Keys.GITHUB_REPO] = repo.trim() }
+    suspend fun setAutoCheckUpdates(enabled: Boolean) = context.dataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
 
     suspend fun setPin(enabled: Boolean, hash: String, salt: String) {
         context.dataStore.edit {

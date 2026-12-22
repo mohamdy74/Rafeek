@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rafeek.app.blocker.PermissionStatusHelper
 import com.rafeek.app.core.content.StaticArabicContent
+import com.rafeek.app.domain.BlockerPresets
 import com.rafeek.app.domain.ProtectionWindowEngine
 import com.rafeek.app.domain.RequestStatus
 import com.rafeek.app.domain.WeakenActionType
@@ -57,7 +58,6 @@ fun BlockerScreen(
     vm: RafeekViewModel
 ) {
     val context = LocalContext.current
-    // Pre-loaded asynchronously off the UI thread — instant tab opening!
     val health by vm.permissionHealth.collectAsStateWithLifecycle()
     val installedApps by vm.installedApps.collectAsStateWithLifecycle()
 
@@ -85,14 +85,38 @@ fun BlockerScreen(
             )
         }
 
-        // Transparent Permissions with crisp status pills
+        // Feature #2: 1-Tap Blocker Preset Templates
+        item(key = "presets") {
+            SectionCard(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)) {
+                Text("قوالب حظر جاهزة بضغطة واحدة", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(6.dp))
+                BlockerPresets.ALL.forEach { preset ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(preset.titleAr, style = MaterialTheme.typography.titleMedium)
+                            Text(preset.subtitleAr, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.size(8.dp))
+                        Button(
+                            onClick = { vm.applyBlockerPreset(preset) },
+                            shape = RoundedCornerShape(12.dp)
+                        ) { Text("تفعيل") }
+                    }
+                }
+            }
+        }
+
         item(key = "permissions") {
             SectionCard {
                 Text("صلاحيات الحماية (شفافية كاملة)", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(10.dp))
                 PermissionRow(
                     title = "إمكانية الوصول (Accessibility)",
-                    reason = "كشف التطبيقات والروابط المحظورة محليًا فقط بدون إنترنت.",
+                    reason = "كشف التطبيقات والروابط المحظورة محليًا فقط.",
                     enabled = health.accessibilityEnabled,
                     onClick = { PermissionStatusHelper.openAccessibilitySettings(context) }
                 )
@@ -113,7 +137,6 @@ fun BlockerScreen(
             }
         }
 
-        // Protection Window 20:00–03:00 with balanced button layout
         item(key = "window") {
             SectionCard {
                 Row(
@@ -124,7 +147,7 @@ fun BlockerScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("وضع الحماية الليلي", style = MaterialTheme.typography.titleLarge)
                         Text(
-                            "${ProtectionWindowEngine.formatTime(state.prefs.protectionStartHour, state.prefs.protectionStartMinute)} – ${ProtectionWindowEngine.formatTime(state.prefs.protectionEndHour, state.prefs.protectionEndMinute)} (يسمح فقط بقائمة التطبيقات المختارة)",
+                            "${ProtectionWindowEngine.formatTime(state.prefs.protectionStartHour, state.prefs.protectionStartMinute)} – ${ProtectionWindowEngine.formatTime(state.prefs.protectionEndHour, state.prefs.protectionEndMinute)}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -132,15 +155,8 @@ fun BlockerScreen(
                     Switch(
                         checked = state.prefs.protectionWindowEnabled,
                         onCheckedChange = { enable ->
-                            if (enable) {
-                                vm.setProtectionWindowEnabled(true)
-                            } else {
-                                vm.requestWeakenAction(
-                                    WeakenActionType.SHORTEN_PROTECTION_WINDOW,
-                                    "window",
-                                    "إيقاف نافذة الحماية الليلية"
-                                )
-                            }
+                            if (enable) vm.setProtectionWindowEnabled(true)
+                            else vm.requestWeakenAction(WeakenActionType.SHORTEN_PROTECTION_WINDOW, "window", "إيقاف نافذة الحماية الليلية")
                         }
                     )
                 }
@@ -152,18 +168,10 @@ fun BlockerScreen(
                 )
                 Spacer(Modifier.height(10.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { showAppPicker = !showAppPicker },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
+                    OutlinedButton(onClick = { showAppPicker = !showAppPicker }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                         Text(if (showAppPicker) "إخفاء قائمة التطبيقات" else "اختر تطبيقات مسموحة أو محظورة")
                     }
-                    OutlinedButton(
-                        onClick = { PermissionStatusHelper.openDisplaySettingsForGrayscale(context) },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
+                    OutlinedButton(onClick = { PermissionStatusHelper.openDisplaySettingsForGrayscale(context) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                         Text("فتح إعدادات الوضع الرمادي الليلي")
                     }
                 }
@@ -184,26 +192,11 @@ fun BlockerScreen(
                                     Text(app.packageName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    OutlinedButton(
-                                        onClick = { vm.addBlockerRuleImmediately("APP", app.packageName, app.label) },
-                                        shape = RoundedCornerShape(10.dp)
-                                    ) { Text("حظر") }
+                                    OutlinedButton(onClick = { vm.addBlockerRuleImmediately("APP", app.packageName, app.label) }, shape = RoundedCornerShape(10.dp)) { Text("حظر") }
                                     if (isAllowed) {
-                                        OutlinedButton(
-                                            onClick = { vm.toggleAllowedPackageImmediateRemove(app.packageName) },
-                                            shape = RoundedCornerShape(10.dp)
-                                        ) { Text("إزالة") }
+                                        OutlinedButton(onClick = { vm.toggleAllowedPackageImmediateRemove(app.packageName) }, shape = RoundedCornerShape(10.dp)) { Text("إزالة") }
                                     } else {
-                                        OutlinedButton(
-                                            onClick = {
-                                                vm.requestWeakenAction(
-                                                    WeakenActionType.ADD_ALLOWED_APP,
-                                                    app.packageName,
-                                                    "السماح الليلي بـ ${app.label}"
-                                                )
-                                            },
-                                            shape = RoundedCornerShape(10.dp)
-                                        ) { Text("سماح") }
+                                        OutlinedButton(onClick = { vm.requestWeakenAction(WeakenActionType.ADD_ALLOWED_APP, app.packageName, "السماح الليلي بـ ${app.label}") }, shape = RoundedCornerShape(10.dp)) { Text("سماح") }
                                     }
                                 }
                             }
@@ -213,7 +206,6 @@ fun BlockerScreen(
             }
         }
 
-        // Add Site / Keyword / App Rule (Immediate strengthen)
         item(key = "add_rule") {
             SectionCard {
                 Text("إضافة قاعدة حظر (تفعيل فوري)", style = MaterialTheme.typography.titleLarge)
@@ -233,19 +225,12 @@ fun BlockerScreen(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(14.dp)
                     )
-                    Button(
-                        onClick = {
-                            vm.addBlockerRuleImmediately(ruleType, ruleInput, ruleInput)
-                            ruleInput = ""
-                        },
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
+                    Button(onClick = { vm.addBlockerRuleImmediately(ruleType, ruleInput, ruleInput); ruleInput = "" }, shape = RoundedCornerShape(14.dp)) {
                         Icon(Icons.Rounded.Add, contentDescription = null)
                     }
                 }
-
                 Spacer(Modifier.height(10.dp))
-                state.blockerRules.take(12).forEach { rule ->
+                state.blockerRules.take(15).forEach { rule ->
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -290,19 +275,11 @@ fun BlockerScreen(
                         val rem = WeakenDelayEngine.remainingMillis(domainReq, now)
                         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                             Text(req.label, style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                WeakenDelayEngine.formatRemainingArabic(rem),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
+                            Text(WeakenDelayEngine.formatRemainingArabic(rem), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { vm.cancelWeakenRequest(req) }, shape = RoundedCornerShape(10.dp)) {
-                                    Text("إلغاء الطلب")
-                                }
+                                Button(onClick = { vm.cancelWeakenRequest(req) }, shape = RoundedCornerShape(10.dp)) { Text("إلغاء الطلب") }
                                 if (WeakenDelayEngine.canExecute(domainReq, now)) {
-                                    OutlinedButton(onClick = { vm.executeWeakenRequestIfReady(req) }, shape = RoundedCornerShape(10.dp)) {
-                                        Text("تنفيذ الآن")
-                                    }
+                                    OutlinedButton(onClick = { vm.executeWeakenRequestIfReady(req) }, shape = RoundedCornerShape(10.dp)) { Text("تنفيذ الآن") }
                                 }
                             }
                         }
@@ -319,11 +296,7 @@ fun BlockerScreen(
                     Text("${idx + 1}. $step", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 3.dp))
                 }
                 Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = { PermissionStatusHelper.openPrivateDnsSettings(context) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
+                OutlinedButton(onClick = { PermissionStatusHelper.openPrivateDnsSettings(context) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                     Text("افتح إعدادات الشبكة / DNS الخاص")
                 }
             }
@@ -331,11 +304,7 @@ fun BlockerScreen(
 
         item(key = "tamper_log") {
             SectionCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("سجل محاولات الحظر والعبث", style = MaterialTheme.typography.titleLarge)
                     if (state.tamperEvents.any { !it.acknowledged }) {
                         OutlinedButton(onClick = { vm.acknowledgeTampers() }) { Text("تمت المراجعة") }
@@ -362,12 +331,7 @@ fun BlockerScreen(
 }
 
 @Composable
-private fun PermissionRow(
-    title: String,
-    reason: String,
-    enabled: Boolean,
-    onClick: () -> Unit
-) {
+private fun PermissionRow(title: String, reason: String, enabled: Boolean, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),

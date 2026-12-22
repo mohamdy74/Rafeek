@@ -3,9 +3,13 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!--
-        Offline-by-design guarantee:
-        NO android.permission.INTERNET is declared anywhere in this app.
+        Privacy & Offline Notice:
+        - All recovery data, notes, audio, blocker rules, and encryption stay 100% LOCAL on device.
+        - INTERNET and REQUEST_INSTALL_PACKAGES are used STRICTLY for the user-requested,
+          opt-in GitHub Releases in-app updater (public GET only, zero user data sent).
     -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
@@ -43,7 +47,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Discreet emergency shield activity launched when a blocked app/site/window is intercepted -->
         <activity
             android:name=".blocker.BlockShieldActivity"
             android:excludeFromRecents="true"
@@ -51,7 +54,6 @@
             android:launchMode="singleInstance"
             android:theme="@style/Theme.Rafeek" />
 
-        <!-- Accessibility Service: local-only app & browser URL/keyword shield + tamper detection -->
         <service
             android:name=".blocker.RafeekAccessibilityService"
             android:exported="false"
@@ -65,7 +67,6 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
 
-        <!-- Foreground Guardian Service for discreet presence during protection window -->
         <service
             android:name=".guardian.GuardianForegroundService"
             android:exported="false"
@@ -75,7 +76,6 @@
                 android:value="Local recovery protection window guardian and discreet check-in presence" />
         </service>
 
-        <!-- Device Admin Receiver for uninstall friction -->
         <receiver
             android:name=".blocker.RafeekDeviceAdminReceiver"
             android:description="@string/device_admin_description"
@@ -90,7 +90,6 @@
             </intent-filter>
         </receiver>
 
-        <!-- Boot, Alarm & Tamper Receivers -->
         <receiver
             android:name=".guardian.BootReceiver"
             android:exported="true">
@@ -114,7 +113,6 @@
             </intent-filter>
         </receiver>
 
-        <!-- Glance Home Screen Widget -->
         <receiver
             android:name=".widget.RafeekGlanceWidgetReceiver"
             android:exported="true"
@@ -127,7 +125,6 @@
                 android:resource="@xml/rafeek_widget_info" />
         </receiver>
 
-        <!-- FileProvider for encrypted backup export & optional companion report share -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
