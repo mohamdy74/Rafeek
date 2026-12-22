@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">رفيق</string>
+    <string name="accessibility_service_label">حماية رفيق المحلية</string>
+    <string name="accessibility_service_description">يُستخدم محليًا بالكامل لكشف التطبيقات أو الروابط المحظورة أثناء وضع الحماية، وتحويلك فورًا إلى بروتوكول الموجة دون إرسال أي بيانات خارج جهازك.</string>
+    <string name="device_admin_label">حماية حذف رفيق</string>
+    <string name="device_admin_description">يضيف خطوة احتكاك إضافية لمنع حذف التطبيق لحظة الضعف. يمكنك تعطيله من داخل الإعدادات بعد مهلة 24 ساعة.</string>
+    <string name="widget_name">رفيق — طوارئ واليوم</string>
+    <string name="widget_description">وصول سريع لزر «موجة دلوقتي» وحالة اليوم الهادئة.</string>
+</resources>
