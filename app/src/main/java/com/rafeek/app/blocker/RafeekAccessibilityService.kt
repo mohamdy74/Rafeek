@@ -11,6 +11,10 @@ import com.rafeek.app.core.data.UserPreferences
 import com.rafeek.app.domain.BlockDecision
 import com.rafeek.app.domain.ProtectionWindowConfig
 import com.rafeek.app.domain.ProtectionWindowEngine
+import com.rafeek.app.domain.RequestStatus
+import com.rafeek.app.domain.WeakenActionType
+import com.rafeek.app.domain.WeakenDelayEngine
+import com.rafeek.app.domain.WeakenRequest
 import com.rafeek.app.guardian.GuardianScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +39,43 @@ class RafeekAccessibilityService : AccessibilityService() {
         "com.duckduckgo.mobile.android"
     )
 
+    private val settingsAndInstallerPackages = setOf(
+        "com.android.settings",
+        "com.miui.securitycenter",
+        "com.samsung.android.lool",
+        "com.samsung.android.settings",
+        "com.coloros.safecenter",
+        "com.huawei.systemmanager",
+        "com.android.packageinstaller",
+        "com.google.android.packageinstaller"
+    )
+
+    private val deviceAdminHints = listOf(
+        "deviceadminsettings",
+        "deviceadminadd",
+        "device admin",
+        "device administrators",
+        "device admin apps",
+        "تطبيقات مسؤول الجهاز",
+        "مسؤول الجهاز",
+        "مسؤولي الأجهزة",
+        "مشرف الجهاز",
+        "مشرفي الأجهزة",
+        "إلغاء تنشيط"
+    )
+
+    private val uninstallHints = listOf(
+        "uninstalleractivity",
+        "uninstall",
+        "إلغاء التثبيت",
+        "حذف التطبيق",
+        "فرض الإيقاف",
+        "force stop",
+        "مسح البيانات",
+        "clear storage",
+        "clear data"
+    )
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
@@ -47,19 +88,85 @@ class RafeekAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
-        val pkg = event.packageName?.toString() ?: return
-        if (pkg == packageName || pkg == "com.android.systemui") return
+        val pkg = event.packageName?.toString()?.lowercase() ?: return
+        if (pkg == packageName.lowercase() || pkg in ProtectionWindowConfig.ALWAYS_SAFE_SYSTEM_PACKAGES) return
 
         val now = System.currentTimeMillis()
-        if (now - lastShieldLaunchMs < 1500L) return
+        if (now - lastShieldLaunchMs < 1400L) return
+
+        val className = event.className?.toString()?.lowercase().orEmpty()
+        val eventText = buildString {
+            event.text.forEach { append(it).append(' ') }
+            event.contentDescription?.let { append(it).append(' ') }
+        }.lowercase()
 
         scope.launch {
             val prefs = UserPreferences(this@RafeekAccessibilityService).getOnce()
             if (!prefs.blockerEnabled) return@launch
 
             val dao = RafeekDatabase.getInstance(this@RafeekAccessibilityService).dao()
-            val rules = dao.getAllRulesOnce().filter { it.enabled }
+            val weakenList = dao.getAllWeakenRequestsOnce()
 
+            // 0. Anti-Tamper Guard: block Device Admin apps page & uninstalling Rafeek
+            //    unless a 24-hour weaken request has expired and is ready.
+            if (pkg in settingsAndInstallerPackages) {
+                val fullText = (className + " " + eventText + " " + collectShallowNodeText()).lowercase()
+                val tryingDeviceAdmin = deviceAdminHints.any { fullText.contains(it) }
+                val referencesRafeek = fullText.contains("رفيق") ||
+                    fullText.contains("rafeek") ||
+                    fullText.contains(packageName.lowercase())
+                val tryingUninstallRafeek = referencesRafeek && uninstallHints.any { fullText.contains(it) }
+
+                if (tryingDeviceAdmin || tryingUninstallRafeek) {
+                    val allowedByCooldown = weakenList.any { req ->
+                        val type = runCatching { WeakenActionType.valueOf(req.actionType) }.getOrNull()
+                        val status = runCatching { RequestStatus.valueOf(req.status) }.getOrNull()
+                        if (type != WeakenActionType.DISABLE_DEVICE_ADMIN && type != WeakenActionType.UNINSTALL_REQUEST) {
+                            return@any false
+                        }
+                        if (status == null) return@any false
+                        val domain = WeakenRequest(
+                            id = req.id,
+                            actionType = type,
+                            targetValue = req.targetValue,
+                            label = req.label,
+                            requestedAtMs = req.requestedAtMs,
+                            executeAtMs = req.executeAtMs,
+                            status = status
+                        )
+                        status == RequestStatus.EXECUTED || WeakenDelayEngine.canExecute(domain, now)
+                    }
+
+                    if (!allowedByCooldown) {
+                        val pending = weakenList.firstOrNull {
+                            it.status == RequestStatus.PENDING.name &&
+                                (it.actionType == WeakenActionType.DISABLE_DEVICE_ADMIN.name ||
+                                    it.actionType == WeakenActionType.UNINSTALL_REQUEST.name)
+                        }
+                        val remainingLabel = if (pending != null) {
+                            val rem = (pending.executeAtMs - now).coerceAtLeast(0L)
+                            "المتبقي من مهلة 24 ساعة: ${WeakenDelayEngine.formatRemainingArabic(rem)}"
+                        } else {
+                            "قدّم طلب إضعاف من داخل شاشة الحماية وانتظر 24 ساعة أولًا."
+                        }
+                        val kind = if (tryingDeviceAdmin) "DEVICE_ADMIN_BLOCK" else "UNINSTALL_BLOCK"
+                        val reason = if (tryingDeviceAdmin) {
+                            "صفحة مسؤول الجهاز محمية لحين انتهاء مهلة 24 ساعة.\n$remainingLabel"
+                        } else {
+                            "لا يمكن حذف أو تعطيل رفيق قبل انتهاء مهلة 24 ساعة.\n$remainingLabel"
+                        }
+                        performGlobalAction(GLOBAL_ACTION_BACK)
+                        triggerShield(
+                            BlockDecision.Block(reason, kind, "SETTINGS_TAMPER"),
+                            now,
+                            eventKind = "SETTINGS_TAMPER"
+                        )
+                        return@launch
+                    }
+                }
+            }
+
+            val rules = dao.getAllRulesOnce().filter { it.enabled }
             val blockedApps = rules.filter { it.ruleType == "APP" }.map { it.value }.toSet()
             val allowedApps = rules.filter { it.ruleType == "ALLOW_APP" }.map { it.value }.toSet()
             val blockedSites = rules.filter { it.ruleType == "SITE" }.map { it.value }.toSet()
@@ -106,6 +213,28 @@ class RafeekAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun collectShallowNodeText(): String {
+        val sb = StringBuilder()
+        runCatching {
+            val root = rootInActiveWindow ?: return ""
+            val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+            queue.add(root to 0)
+            var visited = 0
+            while (queue.isNotEmpty() && visited < 45) {
+                val (node, depth) = queue.removeFirst()
+                visited++
+                node.text?.let { sb.append(it).append(' ') }
+                node.contentDescription?.let { sb.append(it).append(' ') }
+                if (depth < 4) {
+                    for (i in 0 until node.childCount) {
+                        node.getChild(i)?.let { queue.add(it to depth + 1) }
+                    }
+                }
+            }
+        }
+        return sb.toString()
+    }
+
     private fun extractEventText(event: AccessibilityEvent): String {
         val sb = StringBuilder()
         event.text.forEach { sb.append(it).append(' ') }
@@ -119,17 +248,20 @@ class RafeekAccessibilityService : AccessibilityService() {
         return sb.toString()
     }
 
-    private suspend fun triggerShield(decision: BlockDecision.Block, nowMs: Long) {
+    private suspend fun triggerShield(
+        decision: BlockDecision.Block,
+        nowMs: Long,
+        eventKind: String = "BLOCK_ATTEMPT"
+    ) {
         lastShieldLaunchMs = nowMs
         val dao = RafeekDatabase.getInstance(this@RafeekAccessibilityService).dao()
         dao.insertTamperEvent(
             TamperEventEntity(
                 timestampMs = nowMs,
-                kind = "BLOCK_ATTEMPT",
+                kind = eventKind,
                 detail = "${decision.ruleKind}: ${decision.matchedValue}"
             )
         )
-        // Schedule gentle 10-minute post-block check-in
         GuardianScheduler.schedulePostBlockFollowUp(this@RafeekAccessibilityService)
 
         val shieldIntent = Intent(this@RafeekAccessibilityService, BlockShieldActivity::class.java).apply {

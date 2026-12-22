@@ -16,41 +16,74 @@ class LocalVoiceManager(private val context: Context) {
         return File(context.filesDir, "voice").apply { mkdirs() }
     }
 
-    fun startRecording(prefix: String): Result<String> = runCatching {
+    fun startRecording(prefix: String): Result<String> {
         stopRecording()
+        stopPlaying()
+
         val file = File(voiceDir(), "${prefix}_${System.currentTimeMillis()}.m4a")
-        val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        return try {
+            val mr = createRecorder()
+            mr.setAudioSource(MediaRecorder.AudioSource.MIC)
+            mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            mr.setAudioEncodingBitRate(96_000)
+            mr.setAudioSamplingRate(44_100)
+            mr.setOutputFile(file.absolutePath)
+            mr.prepare()
+            mr.start()
+
+            recorder = mr
+            activeRecordingPath = file.absolutePath
+            Result.success(file.absolutePath)
+        } catch (t: Throwable) {
+            // Safe fallback for older/OEM audio HALs that reject 44.1kHz AAC
+            runCatching { recorder?.release() }
+            recorder = null
+            runCatching { if (file.exists()) file.delete() }
+            try {
+                val fallback = createRecorder()
+                fallback.setAudioSource(MediaRecorder.AudioSource.MIC)
+                fallback.setOutputFormat(MediaRecorder.OutputFormat.THREE_GPP)
+                fallback.setAudioEncoder(MediaRecorder.AudioEncoder.AMR_NB)
+                fallback.setOutputFile(file.absolutePath)
+                fallback.prepare()
+                fallback.start()
+                recorder = fallback
+                activeRecordingPath = file.absolutePath
+                Result.success(file.absolutePath)
+            } catch (e: Throwable) {
+                runCatching { recorder?.release() }
+                recorder = null
+                activeRecordingPath = null
+                runCatching { if (file.exists()) file.delete() }
+                Result.failure(e)
+            }
+        }
+    }
+
+    private fun createRecorder(): MediaRecorder {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             MediaRecorder(context)
         } else {
             @Suppress("DEPRECATION")
             MediaRecorder()
         }
-        mr.apply {
-            setAudioSource(MediaRecorder.AudioSource.MIC)
-            setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            setAudioEncodingBitRate(64_000)
-            setAudioSamplingRate(22_050)
-            setOutputFile(file.absolutePath)
-            prepare()
-            start()
-        }
-        recorder = mr
-        activeRecordingPath = file.absolutePath
-        file.absolutePath
     }
 
     fun stopRecording(): String? {
         val path = activeRecordingPath
-        runCatching {
-            recorder?.stop()
-        }
-        runCatching {
-            recorder?.release()
-        }
+        val mr = recorder
         recorder = null
         activeRecordingPath = null
-        return path
+        if (mr != null) {
+            runCatching { mr.stop() }
+                .onFailure {
+                    // Recording too short or failed: remove empty file safely
+                    path?.let { runCatching { File(it).delete() } }
+                }
+            runCatching { mr.release() }
+        }
+        return path?.takeIf { File(it).let { f -> f.exists() && f.length() > 0L } }
     }
 
     fun play(path: String, onComplete: () -> Unit = {}) {
@@ -70,19 +103,23 @@ class LocalVoiceManager(private val context: Context) {
                 start()
             }
         }.onFailure {
+            stopPlaying()
             onComplete()
         }
     }
 
     fun stopPlaying() {
-        runCatching { player?.stop() }
-        runCatching { player?.release() }
+        val p = player
         player = null
+        if (p != null) {
+            runCatching { p.stop() }
+            runCatching { p.release() }
+        }
     }
 
     fun deleteAll() {
         stopRecording()
         stopPlaying()
-        voiceDir().listFiles()?.forEach { it.delete() }
+        voiceDir().listFiles()?.forEach { runCatching { it.delete() } }
     }
 }

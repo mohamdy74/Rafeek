@@ -8,6 +8,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,9 +22,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Brightness5
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.InstallMobile
+import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -34,18 +40,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.rafeek.app.core.update.UpdateUiState
+import com.rafeek.app.domain.PrayerScheduleConfig
+import java.time.LocalTime
 
 /**
  * Animated in-app update banner with Download icon & live progress bar.
@@ -237,4 +245,147 @@ fun CalmTasbihCard(modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+private data class PrayerRowItem(
+    val name: String,
+    val hour: Int,
+    val minute: Int,
+    val icon: ImageVector
+)
+
+/**
+ * Clean, balanced Egyptian Prayer Times card with 12-hour Arabic format & next prayer highlight.
+ */
+@Composable
+fun PrayerTimesCard(
+    schedule: PrayerScheduleConfig,
+    onRecalculate: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val nowMinutes = remember {
+        val now = LocalTime.now()
+        now.hour * 60 + now.minute
+    }
+    val prayers = remember(schedule) {
+        listOf(
+            PrayerRowItem("الفجر", schedule.fajrHour, schedule.fajrMinute, Icons.Rounded.WbTwilight),
+            PrayerRowItem("الظهر", schedule.dhuhrHour, schedule.dhuhrMinute, Icons.Rounded.WbSunny),
+            PrayerRowItem("العصر", schedule.asrHour, schedule.asrMinute, Icons.Rounded.Brightness5),
+            PrayerRowItem("المغرب", schedule.maghribHour, schedule.maghribMinute, Icons.Rounded.NightsStay),
+            PrayerRowItem("العشاء", schedule.ishaHour, schedule.ishaMinute, Icons.Rounded.DarkMode)
+        )
+    }
+    val nextPrayerIdx = remember(prayers, nowMinutes) {
+        prayers.indexOfFirst { (it.hour * 60 + it.minute) > nowMinutes }.let { if (it == -1) 0 else it }
+    }
+    val nextPrayer = prayers[nextPrayerIdx]
+    val diffMins = remember(nextPrayer, nowMinutes) {
+        val target = nextPrayer.hour * 60 + nextPrayer.minute
+        if (target > nowMinutes) target - nowMinutes else (1440 - nowMinutes) + target
+    }
+
+    SectionCard(modifier = modifier) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("مواقيت الصلاة — مصر (أوفلاين)", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "الهيئة المصرية العامة للمساحة • القادمة: ${nextPrayer.name} بعد ${diffMins / 60} س ${diffMins % 60} د",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
+            Icon(
+                Icons.Rounded.Refresh,
+                contentDescription = "تحديث المواقيت",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onRecalculate)
+                    .padding(6.dp)
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            prayers.forEachIndexed { idx, p ->
+                val isNext = idx == nextPrayerIdx
+                val bgColor = if (isNext) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                }
+                val borderColor = if (isNext) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(bgColor)
+                        .border(1.dp, borderColor, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(
+                            p.icon,
+                            contentDescription = null,
+                            tint = if (isNext) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = p.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = if (isNext) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isNext) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (isNext) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.primary
+                            ) {
+                                Text(
+                                    text = "القادمة",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = formatArabic12Hour(p.hour, p.minute),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isNext) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = onRecalculate,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Text("حساب وتحديث التذكيرات تلقائيًا")
+        }
+    }
+}
+
+private fun formatArabic12Hour(hour24: Int, minute: Int): String {
+    val period = if (hour24 < 12) "ص" else "م"
+    val h12 = when {
+        hour24 == 0 -> 12
+        hour24 > 12 -> hour24 - 12
+        else -> hour24
+    }
+    return "${h12.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')} $period"
 }

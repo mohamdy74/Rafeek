@@ -9,7 +9,7 @@ data class ProtectionWindowConfig(
     val allowedPackages: Set<String> = DEFAULT_ALLOWED_CANDIDATES
 ) {
     companion object {
-        // Default allowed apps when installed: WhatsApp, Gemini, Muse
+        // Default allowed apps when installed: WhatsApp, Gemini, Muse, Dialer, Clock
         val DEFAULT_ALLOWED_CANDIDATES: Set<String> = setOf(
             "com.whatsapp",
             "com.whatsapp.w4b",
@@ -23,6 +23,19 @@ data class ProtectionWindowConfig(
             "com.android.systemui",
             "com.rafeek.app",
             "com.rafeek.app.debug"
+        )
+
+        // System permission dialogs must NEVER be blocked so requesting Mic/Notifs works cleanly.
+        val ALWAYS_SAFE_SYSTEM_PACKAGES: Set<String> = setOf(
+            "com.android.systemui",
+            "android",
+            "com.android.permissioncontroller",
+            "com.google.android.permissioncontroller",
+            "com.samsung.android.permissioncontroller",
+            "com.miui.securitycore",
+            "com.android.inputmethod.latin",
+            "com.google.android.inputmethod.latin",
+            "com.samsung.android.honeyboard"
         )
     }
 }
@@ -69,7 +82,7 @@ object ProtectionWindowEngine {
             return BlockDecision.Allow
         }
         if (pkg in launcherPackages) return BlockDecision.Allow
-        if (pkg == "com.android.systemui" || pkg == "android") return BlockDecision.Allow
+        if (pkg in ProtectionWindowConfig.ALWAYS_SAFE_SYSTEM_PACKAGES) return BlockDecision.Allow
 
         if (pkg in explicitBlockedApps.map { it.lowercase() }) {
             return BlockDecision.Block(

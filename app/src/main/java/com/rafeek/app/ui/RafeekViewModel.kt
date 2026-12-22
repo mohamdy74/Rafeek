@@ -390,9 +390,23 @@ class RafeekViewModel(application: Application) : AndroidViewModel(application) 
         showToast("تم تسجيل طلب الإضعاف — ينفّذ بعد 24 ساعة ويظهر في جردك المسائي")
     }
 
+    fun notifyUser(msg: String) = showToast(msg)
+
     fun cancelWeakenRequest(req: PendingWeakenRequestEntity) = viewModelScope.launch {
         dao.updateWeakenRequest(req.copy(status = RequestStatus.CANCELLED.name))
-        showToast("قرار موفق — تم إلغاء طلب الإضعاف")
+        showToast("قرار موفق — تم إلغاء طلب الإضعاف وإعادة التفعيل فورًا")
+    }
+
+    fun cancelPendingWeakenFor(actionType: WeakenActionType, targetValue: String) = viewModelScope.launch {
+        val pending = dao.getAllWeakenRequestsOnce().filter {
+            it.status == RequestStatus.PENDING.name &&
+                it.actionType == actionType.name &&
+                it.targetValue == targetValue
+        }
+        pending.forEach { dao.updateWeakenRequest(it.copy(status = RequestStatus.CANCELLED.name)) }
+        if (pending.isNotEmpty()) {
+            showToast("تم إلغاء الإيقاف وإبقاء الحماية مفعّلة")
+        }
     }
 
     fun executeWeakenRequestIfReady(req: PendingWeakenRequestEntity) = viewModelScope.launch {

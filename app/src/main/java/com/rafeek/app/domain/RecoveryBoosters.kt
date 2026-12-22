@@ -39,9 +39,10 @@ object EgyptPrayerCalculator {
         val ishaOffset = sunAngleTimeOffset(17.5, latitude, decl)
         val maghribOffset = sunAngleTimeOffset(0.833, latitude, decl)
 
-        // Shafi'i Asr shadow factor = 1
-        val asrAngle = -atanDeg(1.0 / (1.0 + tanDeg(kotlin.math.abs(latitude - decl))))
-        val asrOffset = sunAngleTimeOffset(-asrAngle, latitude, decl)
+        // Shafi'i Asr shadow factor = 1.
+        // Sun is ABOVE the horizon at Asr, so depression angle is negative.
+        val asrAltitude = atanDeg(1.0 / (1.0 + tanDeg(kotlin.math.abs(latitude - decl))))
+        val asrOffset = sunAngleTimeOffset(-asrAltitude, latitude, decl)
 
         val fajr = toHourMin(dhuhr - fajrOffset)
         val dhuhrHM = toHourMin(dhuhr)
@@ -67,8 +68,8 @@ object EgyptPrayerCalculator {
         return floor(365.25 * (y + 4716)) + floor(30.6001 * (m + 1)) + day + b - 1524.5
     }
 
-    private fun sunAngleTimeOffset(angle: Double, lat: Double, decl: Double): Double {
-        val term = (-sinDeg(angle) - sinDeg(lat) * sinDeg(decl)) / (cosDeg(lat) * cosDeg(decl))
+    private fun sunAngleTimeOffset(depressionAngle: Double, lat: Double, decl: Double): Double {
+        val term = (-sinDeg(depressionAngle) - sinDeg(lat) * sinDeg(decl)) / (cosDeg(lat) * cosDeg(decl))
         return acosDeg(term.coerceIn(-1.0, 1.0)) / 15.0
     }
 

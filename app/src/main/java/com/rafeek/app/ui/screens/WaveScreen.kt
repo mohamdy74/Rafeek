@@ -90,7 +90,13 @@ fun WaveScreen(
 
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
-            isRecording = vm.voiceManager.startRecording("self_wave").isSuccess
+            val res = vm.voiceManager.startRecording("self_wave")
+            isRecording = res.isSuccess
+            res.onFailure {
+                vm.notifyUser("تعذّر بدء التسجيل الصوتي على هذا الجهاز")
+            }
+        } else {
+            vm.notifyUser("يلزم السماح بصلاحية الميكروفون لتسجيل الرسالة الصوتية")
         }
     }
 
@@ -140,11 +146,7 @@ fun WaveScreen(
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(value = falsePromise, onValueChange = { falsePromise = it }, label = { Text("الوعد الزائف إيه؟") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
                 Spacer(Modifier.height(10.dp))
-                Button(
-                    onClick = { vm.shareTextSystem("سلام يا رفيق، أنا في موجة دلوقتي ومحتاج دقيقتين كلام أو دعوة منك. مش عايز أعديها لوحدي.") },
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                    shape = RoundedCornerShape(14.dp)
-                ) { Text("راسل الرفيق دلوقتي — وقت اللهفة") }
+                Button(onClick = { vm.shareTextSystem("سلام يا رفيق، أنا في موجة دلوقتي ومحتاج دقيقتين كلام أو دعوة منك. مش عايز أعديها لوحدي.") }, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp)) { Text("راسل الرفيق دلوقتي — وقت اللهفة") }
             }
         }
 
@@ -207,8 +209,13 @@ fun WaveScreen(
                                     context,
                                     Manifest.permission.RECORD_AUDIO
                                 ) == PackageManager.PERMISSION_GRANTED
-                                if (granted) isRecording = vm.voiceManager.startRecording("self_wave").isSuccess
-                                else micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                if (granted) {
+                                    val res = vm.voiceManager.startRecording("self_wave")
+                                    isRecording = res.isSuccess
+                                    res.onFailure { vm.notifyUser("تعذّر بدء التسجيل الصوتي على هذا الجهاز") }
+                                } else {
+                                    micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
                             }
                         },
                         shape = RoundedCornerShape(14.dp)

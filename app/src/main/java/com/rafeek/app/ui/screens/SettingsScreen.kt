@@ -42,6 +42,7 @@ import com.rafeek.app.domain.ProtectionWindowEngine
 import com.rafeek.app.ui.RafeekUiState
 import com.rafeek.app.ui.RafeekViewModel
 import com.rafeek.app.ui.components.SectionCard
+import com.rafeek.app.ui.components.PrayerTimesCard
 import com.rafeek.app.ui.components.UpdateDownloadBanner
 import kotlinx.coroutines.launch
 import java.io.File
@@ -143,30 +144,12 @@ fun SettingsScreen(
             }
         }
 
-        // Feature #1: Offline Egypt Prayer Times Calculator & Display
+        // Feature #1: Offline Egypt Prayer Times Calculator & Clean Display Card
         item(key = "prayer_times") {
-            val ps = state.prefs.prayerSchedule
-            SectionCard {
-                Text("مواقيت الصلاة (حساب أوفلاين لمصر)", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "الفجر: ${ProtectionWindowEngine.formatTime(ps.fajrHour, ps.fajrMinute)}  •  " +
-                        "الظهر: ${ProtectionWindowEngine.formatTime(ps.dhuhrHour, ps.dhuhrMinute)}  •  " +
-                        "العصر: ${ProtectionWindowEngine.formatTime(ps.asrHour, ps.asrMinute)}\n" +
-                        "المغرب: ${ProtectionWindowEngine.formatTime(ps.maghribHour, ps.maghribMinute)}  •  " +
-                        "العشاء: ${ProtectionWindowEngine.formatTime(ps.ishaHour, ps.ishaMinute)}",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-                Spacer(Modifier.height(8.dp))
-                Button(
-                    onClick = { vm.autoCalculateEgyptPrayerTimes() },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("حساب تلقائي أوفلاين لتوقيت مصر وتحديث التذكيرات")
-                }
-            }
+            PrayerTimesCard(
+                schedule = state.prefs.prayerSchedule,
+                onRecalculate = { vm.autoCalculateEgyptPrayerTimes() }
+            )
         }
 
         item(key = "appearance") {

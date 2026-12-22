@@ -59,7 +59,13 @@ fun InventoryScreen(
     var isPlaying by remember { mutableStateOf(false) }
 
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) isRecording = vm.voiceManager.startRecording("evening_${state.todayKey}").isSuccess
+        if (granted) {
+            val res = vm.voiceManager.startRecording("evening_${state.todayKey}")
+            isRecording = res.isSuccess
+            res.onFailure { vm.notifyUser("تعذّر بدء التسجيل الصوتي على هذا الجهاز") }
+        } else {
+            vm.notifyUser("يلزم السماح بصلاحية الميكروفون لتسجيل الجرد الصوتي")
+        }
     }
 
     // Resume deep inventory from last saved axis
@@ -144,8 +150,13 @@ fun InventoryScreen(
                                     if (path != null) vm.saveEveningVoicePath(path)
                                 } else {
                                     val ok = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                                    if (ok) isRecording = vm.voiceManager.startRecording("evening_${state.todayKey}").isSuccess
-                                    else micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    if (ok) {
+                                        val res = vm.voiceManager.startRecording("evening_${state.todayKey}")
+                                        isRecording = res.isSuccess
+                                        res.onFailure { vm.notifyUser("تعذّر بدء التسجيل الصوتي على هذا الجهاز") }
+                                    } else {
+                                        micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    }
                                 }
                             },
                             shape = RoundedCornerShape(14.dp)

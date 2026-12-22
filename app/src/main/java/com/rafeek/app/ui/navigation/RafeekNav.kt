@@ -1,8 +1,7 @@
 package com.rafeek.app.ui.navigation
 
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoGraph
@@ -118,13 +117,15 @@ fun RafeekRootScaffold(
             }
         }
     ) { innerPadding ->
-        // Snappy 100ms crossfade: eliminates sluggish horizontal slide lag on tabs
+        // Instant zero-animation tab switch for maximum responsiveness and zero jank
         NavHost(
             navController = navController,
             startDestination = Route.Home.route,
             modifier = Modifier.padding(innerPadding),
-            enterTransition = { fadeIn(animationSpec = tween(100)) },
-            exitTransition = { fadeOut(animationSpec = tween(80)) }
+            enterTransition = { EnterTransition.None },
+            exitTransition = { ExitTransition.None },
+            popEnterTransition = { EnterTransition.None },
+            popExitTransition = { ExitTransition.None }
         ) {
             composable(Route.Home.route) {
                 HomeScreen(

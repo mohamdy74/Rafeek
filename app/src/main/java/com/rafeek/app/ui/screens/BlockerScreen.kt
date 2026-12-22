@@ -1,24 +1,36 @@
 package com.rafeek.app.ui.screens
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.LockClock
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,10 +48,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rafeek.app.blocker.InstalledAppInfo
 import com.rafeek.app.blocker.PermissionStatusHelper
 import com.rafeek.app.core.content.StaticArabicContent
 import com.rafeek.app.domain.BlockerPresets
@@ -65,11 +82,18 @@ fun BlockerScreen(
 
     var ruleType by remember { mutableStateOf("SITE") }
     var ruleInput by remember { mutableStateOf("") }
-    var showAppPicker by remember { mutableStateOf(false) }
-    var appSearch by remember { mutableStateOf("") }
+    var showAppPickerDialog by remember { mutableStateOf(false) }
 
     val pendingRequests = remember(state.weakenRequests) {
         state.weakenRequests.filter { it.status == "PENDING" }
+    }
+    val blockedPackageSet = remember(state.blockerRules) {
+        state.blockerRules.filter { it.ruleType == "APP" && it.enabled }.map { it.value.lowercase() }.toSet()
+    }
+    val pendingWindowDisable = remember(pendingRequests) {
+        pendingRequests.firstOrNull {
+            it.actionType == WeakenActionType.SHORTEN_PROTECTION_WINDOW.name && it.targetValue == "window"
+        }
     }
 
     LazyColumn(
@@ -80,10 +104,158 @@ fun BlockerScreen(
         item(key = "header") {
             Text("الحماية والبلوكر", style = MaterialTheme.typography.displaySmall)
             Text(
-                "التقوية فورية. أي تضعيف أو إيقاف أو حذف ينتظر 24 ساعة ويُسجّل في الجرد.",
+                "التقوية والحظر الوقتي فوريان. أي تضعيف أو إيقاف أو حذف ينتظر 24 ساعة وتقدر تلغيه وتعيد التفعيل في أي لحظة.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+
+        if (pendingRequests.isNotEmpty()) {
+            item(key = "pending_weaken") {
+                SectionCard(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.LockClock, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                        Spacer(Modifier.size(8.dp))
+                        Text("طلبات إيقاف في مهلة 24 ساعة (${pendingRequests.size})", style = MaterialTheme.typography.titleLarge)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "تقدر ترجع تفعّل أي عنصر الآن لإلغاء الإيقاف نهائيًا قبل انتهاء الـ 24 ساعة.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    val now = System.currentTimeMillis()
+                    pendingRequests.forEach { req ->
+                        val domainReq = WeakenRequest(
+                            id = req.id,
+                            actionType = WeakenActionType.valueOf(req.actionType),
+                            targetValue = req.targetValue,
+                            label = req.label,
+                            requestedAtMs = req.requestedAtMs,
+                            executeAtMs = req.executeAtMs,
+                            status = RequestStatus.valueOf(req.status)
+                        )
+                        val rem = WeakenDelayEngine.remainingMillis(domainReq, now)
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(req.label, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "يتوقف بعد: ${WeakenDelayEngine.formatRemainingArabic(rem)}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = { vm.cancelWeakenRequest(req) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.size(4.dp))
+                                        Text("إلغاء الإيقاف والتفعيل")
+                                    }
+                                    if (WeakenDelayEngine.canExecute(domainReq, now)) {
+                                        OutlinedButton(
+                                            onClick = { vm.executeWeakenRequestIfReady(req) },
+                                            shape = RoundedCornerShape(10.dp)
+                                        ) { Text("تنفيذ الآن") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Protection Window + Full App Picker CTA
+        item(key = "window") {
+            SectionCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("وضع الحماية واختيار التطبيقات", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            "${ProtectionWindowEngine.formatTime(state.prefs.protectionStartHour, state.prefs.protectionStartMinute)} – ${ProtectionWindowEngine.formatTime(state.prefs.protectionEndHour, state.prefs.protectionEndMinute)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = state.prefs.protectionWindowEnabled && pendingWindowDisable == null,
+                        onCheckedChange = { enable ->
+                            if (enable) {
+                                vm.cancelPendingWeakenFor(WeakenActionType.SHORTEN_PROTECTION_WINDOW, "window")
+                                vm.setProtectionWindowEnabled(true)
+                            } else {
+                                vm.requestWeakenAction(WeakenActionType.SHORTEN_PROTECTION_WINDOW, "window", "إيقاف نافذة الحماية الليلية")
+                            }
+                        }
+                    )
+                }
+                if (pendingWindowDisable != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "قيد الإيقاف بعد مهلة 24 ساعة",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = { vm.cancelWeakenRequest(pendingWindowDisable) },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) { Text("تفعيل الآن") }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "محظور وقتيًا الآن: ${blockedPackageSet.size} تطبيق • مسموح ليلاً: ${state.prefs.allowedPackages.size} تطبيق",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = { showAppPickerDialog = true },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Rounded.Apps, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        if (installedApps.isEmpty()) "فتح قائمة التطبيقات..."
+                        else "اختيار تطبيقات الحظر الوقتي والسماح (${installedApps.size})"
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { PermissionStatusHelper.openDisplaySettingsForGrayscale(context) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("إرشاد: فتح إعدادات العرض لتفعيل الرمادي يدويًا")
+                }
+            }
         }
 
         // Feature #2: 1-Tap Blocker Preset Templates
@@ -117,7 +289,7 @@ fun BlockerScreen(
                 Spacer(Modifier.height(10.dp))
                 PermissionRow(
                     title = "إمكانية الوصول (Accessibility)",
-                    reason = "كشف التطبيقات والروابط المحظورة محليًا فقط.",
+                    reason = "كشف التطبيقات المحظورة وحماية شاشة مسؤول الجهاز والحذف محليًا.",
                     enabled = health.accessibilityEnabled,
                     onClick = { PermissionStatusHelper.openAccessibilitySettings(context) }
                 )
@@ -135,86 +307,6 @@ fun BlockerScreen(
                     enabled = health.deviceAdminEnabled,
                     onClick = { PermissionStatusHelper.openDeviceAdminActivation(context) }
                 )
-            }
-        }
-
-        item(key = "window") {
-            SectionCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("وضع الحماية الليلي", style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            "${ProtectionWindowEngine.formatTime(state.prefs.protectionStartHour, state.prefs.protectionStartMinute)} – ${ProtectionWindowEngine.formatTime(state.prefs.protectionEndHour, state.prefs.protectionEndMinute)}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = state.prefs.protectionWindowEnabled,
-                        onCheckedChange = { enable ->
-                            if (enable) vm.setProtectionWindowEnabled(true)
-                            else vm.requestWeakenAction(WeakenActionType.SHORTEN_PROTECTION_WINDOW, "window", "إيقاف نافذة الحماية الليلية")
-                        }
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "الافتراضي المسموح (إن وُجد): واتساب، جيميناي، ميوز، الهاتف، المنبه.",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-                Spacer(Modifier.height(10.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { showAppPicker = !showAppPicker }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                        Text(if (showAppPicker) "إخفاء قائمة التطبيقات" else "اختر تطبيقات مسموحة أو محظورة")
-                    }
-                    OutlinedButton(onClick = { PermissionStatusHelper.openDisplaySettingsForGrayscale(context) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                        Text("إرشاد: فتح إعدادات العرض لتفعيل الرمادي يدويًا")
-                    }
-                }
-                if (showAppPicker) {
-                    Spacer(Modifier.height(10.dp))
-                    if (installedApps.isEmpty()) {
-                        Text("جارٍ تحميل التطبيقات في الخلفية...", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else {
-                        OutlinedTextField(
-                            value = appSearch,
-                            onValueChange = { appSearch = it },
-                            label = { Text("ابحث عن تطبيق بالاسم أو الحزمة") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp)
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        installedApps.filter {
-                            appSearch.isBlank() || it.label.contains(appSearch, true) || it.packageName.contains(appSearch, true)
-                        }.forEach { app ->
-                            val isAllowed = app.packageName in state.prefs.allowedPackages
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(app.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(app.packageName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    OutlinedButton(onClick = { vm.addBlockerRuleImmediately("APP", app.packageName, app.label) }, shape = RoundedCornerShape(10.dp)) { Text("حظر") }
-                                    if (isAllowed) {
-                                        OutlinedButton(onClick = { vm.toggleAllowedPackageImmediateRemove(app.packageName) }, shape = RoundedCornerShape(10.dp)) { Text("إزالة") }
-                                    } else {
-                                        OutlinedButton(onClick = { vm.requestWeakenAction(WeakenActionType.ADD_ALLOWED_APP, app.packageName, "السماح الليلي بـ ${app.label}") }, shape = RoundedCornerShape(10.dp)) { Text("سماح") }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
 
@@ -243,56 +335,39 @@ fun BlockerScreen(
                 }
                 Spacer(Modifier.height(10.dp))
                 state.blockerRules.forEach { rule ->
+                    val pendingDelete = pendingRequests.firstOrNull {
+                        it.targetValue.equals(rule.value, ignoreCase = true) &&
+                            (it.actionType == WeakenActionType.REMOVE_BLOCKED_APP.name ||
+                                it.actionType == WeakenActionType.REMOVE_BLOCKED_SITE.name ||
+                                it.actionType == WeakenActionType.REMOVE_BLOCKED_KEYWORD.name)
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("[${rule.ruleType}] ${rule.label}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        IconButton(onClick = {
-                            val type = when (rule.ruleType) {
-                                "APP" -> WeakenActionType.REMOVE_BLOCKED_APP
-                                "SITE" -> WeakenActionType.REMOVE_BLOCKED_SITE
-                                else -> WeakenActionType.REMOVE_BLOCKED_KEYWORD
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("[${rule.ruleType}] ${rule.label}", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (pendingDelete != null) {
+                                Text("قيد الإزالة بعد مهلة 24 ساعة", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                             }
-                            vm.requestWeakenAction(type, rule.value, "حذف ${rule.label}")
-                        }) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "طلب حذف (24 ساعة)", tint = MaterialTheme.colorScheme.tertiary)
                         }
-                    }
-                }
-            }
-        }
-
-        if (pendingRequests.isNotEmpty()) {
-            item(key = "pending_weaken") {
-                SectionCard(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.LockClock, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                        Spacer(Modifier.size(8.dp))
-                        Text("طلبات إضعاف في مهلة 24 ساعة", style = MaterialTheme.typography.titleLarge)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    val now = System.currentTimeMillis()
-                    pendingRequests.forEach { req ->
-                        val domainReq = WeakenRequest(
-                            id = req.id,
-                            actionType = WeakenActionType.valueOf(req.actionType),
-                            targetValue = req.targetValue,
-                            label = req.label,
-                            requestedAtMs = req.requestedAtMs,
-                            executeAtMs = req.executeAtMs,
-                            status = RequestStatus.valueOf(req.status)
-                        )
-                        val rem = WeakenDelayEngine.remainingMillis(domainReq, now)
-                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                            Text(req.label, style = MaterialTheme.typography.titleMedium)
-                            Text(WeakenDelayEngine.formatRemainingArabic(rem), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { vm.cancelWeakenRequest(req) }, shape = RoundedCornerShape(10.dp)) { Text("إلغاء الطلب") }
-                                if (WeakenDelayEngine.canExecute(domainReq, now)) {
-                                    OutlinedButton(onClick = { vm.executeWeakenRequestIfReady(req) }, shape = RoundedCornerShape(10.dp)) { Text("تنفيذ الآن") }
+                        if (pendingDelete != null) {
+                            OutlinedButton(
+                                onClick = { vm.cancelWeakenRequest(pendingDelete) },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) { Text("تفعيل") }
+                        } else {
+                            IconButton(onClick = {
+                                val type = when (rule.ruleType) {
+                                    "APP" -> WeakenActionType.REMOVE_BLOCKED_APP
+                                    "SITE" -> WeakenActionType.REMOVE_BLOCKED_SITE
+                                    else -> WeakenActionType.REMOVE_BLOCKED_KEYWORD
                                 }
+                                vm.requestWeakenAction(type, rule.value, "حذف ${rule.label}")
+                            }) {
+                                Icon(Icons.Rounded.Delete, contentDescription = "طلب حذف (24 ساعة)", tint = MaterialTheme.colorScheme.tertiary)
                             }
                         }
                     }
@@ -339,6 +414,211 @@ fun BlockerScreen(
         }
 
         item(key = "bottom_pad") { Spacer(Modifier.height(16.dp)) }
+    }
+
+    if (showAppPickerDialog) {
+        FullAppPickerDialog(
+            apps = installedApps,
+            blockedPackages = blockedPackageSet,
+            allowedPackages = state.prefs.allowedPackages.map { it.lowercase() }.toSet(),
+            pendingDeletePkgs = pendingRequests
+                .filter { it.actionType == WeakenActionType.REMOVE_BLOCKED_APP.name }
+                .map { it.targetValue.lowercase() }
+                .toSet(),
+            onDismiss = { showAppPickerDialog = false },
+            onBlockInstant = { app ->
+                vm.cancelPendingWeakenFor(WeakenActionType.REMOVE_BLOCKED_APP, app.packageName)
+                vm.addBlockerRuleImmediately("APP", app.packageName, app.label)
+            },
+            onRequestUnblock = { app ->
+                vm.requestWeakenAction(WeakenActionType.REMOVE_BLOCKED_APP, app.packageName, "إلغاء حظر ${app.label}")
+            },
+            onToggleAllowed = { app, isAllowed ->
+                if (isAllowed) {
+                    vm.toggleAllowedPackageImmediateRemove(app.packageName)
+                } else {
+                    vm.requestWeakenAction(WeakenActionType.ADD_ALLOWED_APP, app.packageName, "السماح الليلي بـ ${app.label}")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun FullAppPickerDialog(
+    apps: List<InstalledAppInfo>,
+    blockedPackages: Set<String>,
+    allowedPackages: Set<String>,
+    pendingDeletePkgs: Set<String>,
+    onDismiss: () -> Unit,
+    onBlockInstant: (InstalledAppInfo) -> Unit,
+    onRequestUnblock: (InstalledAppInfo) -> Unit,
+    onToggleAllowed: (InstalledAppInfo, Boolean) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("ALL") } // ALL, BLOCKED, ALLOWED
+
+    val filtered = remember(apps, query, filter, blockedPackages, allowedPackages) {
+        val q = query.trim().lowercase()
+        apps.filter { app ->
+            val matchesQuery = q.isEmpty() ||
+                app.label.lowercase().contains(q) ||
+                app.packageName.lowercase().contains(q)
+            val matchesFilter = when (filter) {
+                "BLOCKED" -> app.packageName.lowercase() in blockedPackages
+                "ALLOWED" -> app.packageName.lowercase() in allowedPackages
+                else -> true
+            }
+            matchesQuery && matchesFilter
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .fillMaxHeight(0.88f),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("اختيار تطبيقات الحماية", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            "${apps.size} تطبيق على جهازك • الحظر الوقتي فوري",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "إغلاق")
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("ابحث باسم التطبيق أو الحزمة...") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = filter == "ALL", onClick = { filter = "ALL" }, label = { Text("الكل (${apps.size})") })
+                    FilterChip(selected = filter == "BLOCKED", onClick = { filter = "BLOCKED" }, label = { Text("محظور (${blockedPackages.size})") })
+                    FilterChip(selected = filter == "ALLOWED", onClick = { filter = "ALLOWED" }, label = { Text("مسموح (${allowedPackages.size})") })
+                }
+                Spacer(Modifier.height(10.dp))
+                if (apps.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("جارٍ تحميل كل التطبيقات...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(filtered, key = { it.packageName }) { app ->
+                            val pkgLower = app.packageName.lowercase()
+                            val isBlocked = pkgLower in blockedPackages
+                            val isAllowed = pkgLower in allowedPackages
+                            val isPendingUnblock = pkgLower in pendingDeletePkgs
+
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (isBlocked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                else MaterialTheme.colorScheme.surface,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    if (app.icon != null) {
+                                        Image(
+                                            bitmap = app.icon,
+                                            contentDescription = app.label,
+                                            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier.size(40.dp).background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(Icons.Rounded.Apps, contentDescription = null, modifier = Modifier.size(20.dp))
+                                        }
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = app.label,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = when {
+                                                isPendingUnblock -> "قيد فك الحظر (24 س)"
+                                                isBlocked -> "محظور وقتيًا"
+                                                isAllowed -> "مسموح ليلاً"
+                                                else -> app.packageName.substringAfterLast('.')
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = when {
+                                                isPendingUnblock -> MaterialTheme.colorScheme.secondary
+                                                isBlocked -> MaterialTheme.colorScheme.primary
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        if (isBlocked) {
+                                            OutlinedButton(
+                                                onClick = { if (isPendingUnblock) onBlockInstant(app) else onRequestUnblock(app) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                            ) {
+                                                Text(if (isPendingUnblock) "تفعيل" else "فك (24س)", maxLines = 1)
+                                            }
+                                        } else {
+                                            Button(
+                                                onClick = { onBlockInstant(app) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                                            ) {
+                                                Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                Spacer(Modifier.size(4.dp))
+                                                Text("حظر", maxLines = 1)
+                                            }
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onToggleAllowed(app, isAllowed) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(if (isAllowed) "إزالة" else "سماح", maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

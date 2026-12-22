@@ -6,16 +6,23 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 
 data class InstalledAppInfo(
     val packageName: String,
-    val label: String
+    val label: String,
+    val icon: ImageBitmap? = null
 )
 
 data class PermissionHealth(
@@ -113,17 +120,40 @@ object PermissionStatusHelper {
         val intent = Intent(Intent.ACTION_MAIN, null).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
         }
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PackageManager.MATCH_ALL
+        } else {
+            0
+        }
         return runCatching {
-            pm.queryIntentActivities(intent, 0)
-                .map {
+            pm.queryIntentActivities(intent, flags)
+                .mapNotNull { info ->
+                    val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+                    if (pkg == context.packageName) return@mapNotNull null
+                    val label = runCatching { info.loadLabel(pm).toString() }.getOrDefault(pkg)
+                    val iconBmp = runCatching {
+                        info.loadIcon(pm)?.toCompactImageBitmap(96)
+                    }.getOrNull()
                     InstalledAppInfo(
-                        packageName = it.activityInfo.packageName,
-                        label = it.loadLabel(pm).toString()
+                        packageName = pkg,
+                        label = label.ifBlank { pkg },
+                        icon = iconBmp
                     )
                 }
                 .distinctBy { it.packageName }
-                .filter { it.packageName != context.packageName }
-                .sortedBy { it.label }
+                .sortedBy { it.label.lowercase() }
         }.getOrDefault(emptyList())
+    }
+
+    private fun Drawable.toCompactImageBitmap(sizePx: Int): ImageBitmap {
+        if (this is BitmapDrawable && bitmap != null && !bitmap.isRecycled) {
+            val scaled = Bitmap.createScaledBitmap(bitmap, sizePx, sizePx, true)
+            return scaled.asImageBitmap()
+        }
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        setBounds(0, 0, canvas.width, canvas.height)
+        draw(canvas)
+        return bmp.asImageBitmap()
     }
 }
