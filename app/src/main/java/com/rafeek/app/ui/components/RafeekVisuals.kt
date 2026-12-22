@@ -1,5 +1,7 @@
 package com.rafeek.app.ui.components
 
+import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -19,6 +21,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -49,9 +53,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -75,12 +81,12 @@ fun SectionCard(
     padding: Dp = 16.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    // Lightweight single Surface (avoids double overdraw border layers during scroll)
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .border(1.dp, borderColor, RoundedCornerShape(22.dp)),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
         color = containerColor,
+        border = androidx.compose.foundation.BorderStroke(1.dp, borderColor),
         tonalElevation = 0.dp
     ) {
         Column(modifier = Modifier.padding(padding), content = content)
@@ -96,11 +102,11 @@ fun MetricTile(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
@@ -109,20 +115,21 @@ fun MetricTile(
                 color = accent,
                 fontWeight = FontWeight.Bold
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                maxLines = 2
             )
         }
     }
 }
 
 /**
- * Calm animated olive tree & golden dawn lantern.
- * Grows with cumulative protective days + waves survived — NEVER resets on a slip!
+ * Lush, lightweight Dawn Olive Tree & Crescent visual.
+ * Uses static cached geometry (zero 60fps infinite redraw lag while scrolling!).
  */
 @Composable
 fun CalmGrowthVisual(
@@ -130,114 +137,109 @@ fun CalmGrowthVisual(
     wavesSurvived: Int,
     modifier: Modifier = Modifier
 ) {
-    val inf = rememberInfiniteTransition(label = "tree_life")
-    val sway by inf.animateFloat(
-        initialValue = -2.2f,
-        targetValue = 2.2f,
-        animationSpec = infiniteRepeatable(
-            tween(4200, easing = FastOutSlowInEasing),
-            RepeatMode.Reverse
-        ),
-        label = "sway"
-    )
-    val glowPulse by inf.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 0.55f,
-        animationSpec = infiniteRepeatable(
-            tween(3200, easing = FastOutSlowInEasing),
-            RepeatMode.Reverse
-        ),
-        label = "glow"
-    )
-    val growth = ((cumulativeDays * 0.06f) + (wavesSurvived * 0.03f)).coerceIn(0.18f, 1.0f)
+    val growth = ((cumulativeDays * 0.05f) + (wavesSurvived * 0.025f)).coerceIn(0.28f, 1.0f)
     val primary = MaterialTheme.colorScheme.primary
     val gold = MaterialTheme.colorScheme.secondary
+    val bg = MaterialTheme.colorScheme.surface
 
-    Canvas(modifier = modifier.height(190.dp).fillMaxWidth()) {
-        val w = size.width
-        val h = size.height
-        val baseX = w / 2f
-        val baseY = h * 0.88f
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(175.dp)
+            .clip(RoundedCornerShape(18.dp))
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val baseX = w / 2f
+            val baseY = h * 0.85f
 
-        // Dawn lantern halo
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(gold.copy(alpha = glowPulse * 0.45f), Color.Transparent),
-                center = Offset(baseX, h * 0.34f),
-                radius = w * 0.36f
-            ),
-            radius = w * 0.36f,
-            center = Offset(baseX, h * 0.34f)
-        )
-
-        // Ground hill
-        val ground = Path().apply {
-            moveTo(0f, h)
-            quadraticTo(baseX, baseY - 22f, w, h)
-            close()
-        }
-        drawPath(ground, color = primary.copy(alpha = 0.14f))
-
-        // Glowing roots (always stay strong)
-        val rootColor = gold.copy(alpha = 0.35f)
-        drawLine(rootColor, Offset(baseX, baseY), Offset(baseX - 42f, baseY + 18f), 4f, StrokeCap.Round)
-        drawLine(rootColor, Offset(baseX, baseY), Offset(baseX + 42f, baseY + 18f), 4f, StrokeCap.Round)
-
-        // Swaying trunk & branches
-        rotate(degrees = sway * 0.6f, pivot = Offset(baseX, baseY)) {
-            val trunkTop = Offset(baseX, baseY - (72f + 42f * growth))
-            drawLine(
-                color = gold.copy(alpha = 0.78f),
-                start = Offset(baseX, baseY),
-                end = trunkTop,
-                strokeWidth = 10f,
-                cap = StrokeCap.Round
+            // Calm dawn sky gradient
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        primary.copy(alpha = 0.14f),
+                        gold.copy(alpha = 0.08f),
+                        bg
+                    )
+                )
             )
 
-            // Branch angles
-            val leafCount = (5 + (growth * 14).toInt()).coerceAtMost(19)
-            val branchSpread = 38f + 48f * growth
-            drawLine(
-                color = gold.copy(alpha = 0.65f),
-                start = Offset(baseX, baseY - 46f * growth),
-                end = Offset(baseX - branchSpread * 0.7f, trunkTop.y + 18f),
-                strokeWidth = 5f,
-                cap = StrokeCap.Round
-            )
-            drawLine(
-                color = gold.copy(alpha = 0.65f),
-                start = Offset(baseX, baseY - 56f * growth),
-                end = Offset(baseX + branchSpread * 0.7f, trunkTop.y + 14f),
-                strokeWidth = 5f,
-                cap = StrokeCap.Round
+            // Soft lantern halo
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(gold.copy(alpha = 0.28f), Color.Transparent),
+                    center = Offset(baseX, h * 0.38f),
+                    radius = w * 0.36f
+                ),
+                radius = w * 0.36f,
+                center = Offset(baseX, h * 0.38f)
             )
 
-            // Foliage canopy circles
+            // Subtle crescent moon in upper corner
+            val moonCenter = Offset(w * 0.18f, h * 0.26f)
+            drawCircle(color = gold.copy(alpha = 0.85f), radius = 16f, center = moonCenter)
+            drawCircle(color = primary.copy(alpha = 0.24f), radius = 16f, center = moonCenter + Offset(7f, -4f))
+            drawCircle(color = bg.copy(alpha = 0.92f), radius = 14f, center = moonCenter + Offset(6f, -3f))
+
+            // Rolling ground hills
+            val backHill = Path().apply {
+                moveTo(0f, h)
+                lineTo(0f, baseY - 12f)
+                quadraticTo(w * 0.28f, baseY - 38f, w * 0.62f, baseY - 8f)
+                quadraticTo(w * 0.82f, baseY + 6f, w, baseY - 20f)
+                lineTo(w, h)
+                close()
+            }
+            drawPath(backHill, color = primary.copy(alpha = 0.10f))
+
+            val frontHill = Path().apply {
+                moveTo(0f, h)
+                lineTo(0f, baseY + 6f)
+                quadraticTo(baseX, baseY - 22f, w, baseY + 8f)
+                lineTo(w, h)
+                close()
+            }
+            drawPath(frontHill, color = primary.copy(alpha = 0.20f))
+
+            // Glowing roots
+            val rootColor = gold.copy(alpha = 0.45f)
+            drawLine(rootColor, Offset(baseX, baseY - 2f), Offset(baseX - 48f, baseY + 14f), 3.5f, StrokeCap.Round)
+            drawLine(rootColor, Offset(baseX, baseY - 2f), Offset(baseX + 48f, baseY + 14f), 3.5f, StrokeCap.Round)
+
+            // Trunk & symmetric olive branches
+            val trunkHeight = 56f + 36f * growth
+            val trunkTop = Offset(baseX, baseY - trunkHeight)
+            drawLine(gold.copy(alpha = 0.86f), Offset(baseX, baseY), trunkTop, 9f, StrokeCap.Round)
+            drawLine(gold.copy(alpha = 0.72f), Offset(baseX, baseY - trunkHeight * 0.48f), Offset(baseX - 38f * growth - 12f, trunkTop.y + 18f), 4.5f, StrokeCap.Round)
+            drawLine(gold.copy(alpha = 0.72f), Offset(baseX, baseY - trunkHeight * 0.56f), Offset(baseX + 38f * growth + 12f, trunkTop.y + 14f), 4.5f, StrokeCap.Round)
+
+            // Lush olive canopy
+            val leafCount = 9 + (growth * 10).toInt()
             for (i in 0 until leafCount) {
                 val angle = (i.toFloat() / leafCount) * 2f * PI.toFloat()
-                val r = (18f + (i % 3) * 14f) * (0.65f + 0.4f * growth)
-                val cx = trunkTop.x + cos(angle) * r * 1.35f
-                val cy = trunkTop.y + sin(angle) * r * 0.85f
-                val leafColor = if (i % 4 == 0) gold.copy(alpha = 0.52f) else primary.copy(alpha = 0.42f + (i % 3) * 0.14f)
-                drawCircle(color = leafColor, radius = 14f + (i % 3) * 6f * growth, center = Offset(cx, cy))
+                val rx = (22f + (i % 3) * 16f) * (0.72f + 0.35f * growth)
+                val ry = (14f + (i % 2) * 14f) * (0.72f + 0.35f * growth)
+                val cx = trunkTop.x + cos(angle) * rx * 1.25f
+                val cy = trunkTop.y + sin(angle) * ry * 0.9f
+                val color = if (i % 4 == 0) gold.copy(alpha = 0.48f) else primary.copy(alpha = 0.42f + (i % 3) * 0.14f)
+                drawCircle(color = color, radius = 15f + (i % 3) * 5f, center = Offset(cx, cy))
             }
-        }
 
-        // Calm floating fireflies / light motes
-        val motes = listOf(0.28f to 0.30f, 0.72f to 0.28f, 0.42f to 0.18f, 0.62f to 0.22f)
-        motes.forEachIndexed { i, (mx, my) ->
-            val drift = sin((sway + i) * 0.9f) * 8f
-            drawCircle(
-                color = gold.copy(alpha = 0.45f + (i % 2) * 0.25f),
-                radius = 4f,
-                center = Offset(w * mx, h * my + drift)
-            )
+            // Quiet stars / light motes
+            listOf(0.76f to 0.22f, 0.86f to 0.36f, 0.34f to 0.18f, 0.65f to 0.16f).forEachIndexed { idx, (sx, sy) ->
+                drawCircle(
+                    color = gold.copy(alpha = 0.55f + (idx % 2) * 0.25f),
+                    radius = if (idx % 2 == 0) 3.5f else 2.2f,
+                    center = Offset(w * sx, h * sy)
+                )
+            }
         }
     }
 }
 
 /**
- * Breathing Wave Orb with 90-second countdown arc and smooth rhythmic expansion.
+ * Breathing Wave Orb that ONLY animates while running (prevents idle scroll lag!).
  */
 @Composable
 fun BreathingWaveOrb(
@@ -247,49 +249,52 @@ fun BreathingWaveOrb(
     phaseText: String,
     modifier: Modifier = Modifier
 ) {
-    val inf = rememberInfiniteTransition(label = "breath_orb")
-    val breathScale by inf.animateFloat(
-        initialValue = 0.78f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            tween(4000, easing = FastOutSlowInEasing),
-            RepeatMode.Reverse
-        ),
-        label = "breath_scale"
-    )
-    val scale = if (isRunning) breathScale else 0.88f
+    val scale = if (isRunning) {
+        val inf = rememberInfiniteTransition(label = "breath_orb")
+        val anim by inf.animateFloat(
+            initialValue = 0.80f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                tween(4000, easing = FastOutSlowInEasing),
+                RepeatMode.Reverse
+            ),
+            label = "breath_scale"
+        )
+        anim
+    } else {
+        0.88f
+    }
+
     val progress by animateFloatAsState(
         targetValue = if (totalSeconds > 0) (totalSeconds - secondsLeft).toFloat() / totalSeconds else 0f,
-        animationSpec = tween(400, easing = LinearEasing),
+        animationSpec = tween(350, easing = LinearEasing),
         label = "arc_progress"
     )
     val primary = MaterialTheme.colorScheme.primary
     val gold = MaterialTheme.colorScheme.secondary
 
     Box(
-        modifier = modifier.size(230.dp),
+        modifier = modifier.size(220.dp),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
             val maxR = size.minDimension / 2f - 10f
 
-            // Outer translucent breathing rings
             drawCircle(primary.copy(alpha = 0.10f), radius = maxR * scale, center = center)
-            drawCircle(primary.copy(alpha = 0.16f), radius = maxR * 0.82f * scale, center = center)
+            drawCircle(primary.copy(alpha = 0.17f), radius = maxR * 0.80f * scale, center = center)
             drawCircle(
                 brush = Brush.radialGradient(
-                    listOf(gold.copy(alpha = 0.30f), primary.copy(alpha = 0.22f)),
+                    listOf(gold.copy(alpha = 0.28f), primary.copy(alpha = 0.20f)),
                     center = center,
-                    radius = maxR * 0.65f * scale
+                    radius = maxR * 0.64f * scale
                 ),
-                radius = maxR * 0.65f * scale,
+                radius = maxR * 0.64f * scale,
                 center = center
             )
 
-            // Progress arc
             drawArc(
-                color = primary.copy(alpha = 0.22f),
+                color = primary.copy(alpha = 0.20f),
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -329,8 +334,9 @@ fun BreathingWaveOrb(
 }
 
 /**
- * Interactive touchable Arabic Emotion Wheel (Canvas radial segments + sub-feelings chips).
+ * Interactive Arabic Emotion Wheel WITH crisp Arabic labels drawn directly on every wedge!
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ArabicEmotionWheel(
     categories: List<EmotionCategory>,
@@ -341,11 +347,21 @@ fun ArabicEmotionWheel(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val centerBg = MaterialTheme.colorScheme.background
+    val labelPaint = remember(density) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.White.toArgb()
+            textAlign = Paint.Align.CENTER
+            textSize = with(density) { 12.sp.toPx() }
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+    }
 
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier
-                .size(210.dp)
+                .size(236.dp)
                 .pointerInput(categories) {
                     detectTapGestures { offset ->
                         val cx = size.width / 2f
@@ -365,66 +381,61 @@ fun ArabicEmotionWheel(
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val slice = 360f / categories.size
+                val radius = size.minDimension / 2f
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+
                 categories.forEachIndexed { idx, cat ->
                     val isSelected = selectedCategory?.name == cat.name
-                    val color = Color(cat.colorHex).copy(alpha = if (isSelected) 0.92f else 0.42f)
+                    val color = Color(cat.colorHex).copy(alpha = if (isSelected) 0.95f else 0.50f)
+                    val inset = if (isSelected) 0f else 8f
+                    val startAngle = -90f + idx * slice
                     drawArc(
                         color = color,
-                        startAngle = -90f + idx * slice + 2f,
+                        startAngle = startAngle + 2f,
                         sweepAngle = slice - 4f,
                         useCenter = true,
-                        topLeft = Offset(if (isSelected) 0f else 8f, if (isSelected) 0f else 8f),
-                        size = Size(
-                            size.width - if (isSelected) 0f else 16f,
-                            size.height - if (isSelected) 0f else 16f
-                        )
+                        topLeft = Offset(inset, inset),
+                        size = Size(size.width - inset * 2f, size.height - inset * 2f)
                     )
+
+                    // Draw crisp Arabic label directly inside each slice
+                    val midAngleRad = Math.toRadians((startAngle + slice / 2f).toDouble())
+                    val labelR = radius * 0.64f
+                    val lx = cx + (cos(midAngleRad) * labelR).toFloat()
+                    val ly = cy + (sin(midAngleRad) * labelR).toFloat() + 6f
+                    val shortLabel = cat.name.substringBefore("/")
+                    drawContext.canvas.nativeCanvas.drawText(shortLabel, lx, ly, labelPaint)
                 }
+
+                // Inner center disc
+                drawCircle(color = centerBg, radius = radius * 0.31f, center = Offset(cx, cy))
                 drawCircle(
-                    color = Color(0xFF0A1416),
-                    radius = size.minDimension * 0.24f
+                    color = Color.White.copy(alpha = 0.14f),
+                    radius = radius * 0.31f,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 2f)
                 )
             }
             Text(
-                text = selectedCategory?.name ?: "اختر\nشعورك",
+                text = selectedCategory?.name?.replace("/", "\n") ?: "اضغط\nشعورك",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center
             )
         }
 
-        Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
-        ) {
-            categories.take(3).forEach { cat ->
-                val sel = selectedCategory?.name == cat.name
-                ChipSelect(cat.name, sel, Color(cat.colorHex)) { onSelectCategory(cat) }
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
-        ) {
-            categories.drop(3).forEach { cat ->
-                val sel = selectedCategory?.name == cat.name
-                ChipSelect(cat.name, sel, Color(cat.colorHex)) { onSelectCategory(cat) }
-            }
-        }
-
         if (selectedCategory != null) {
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
             Text(
-                text = "أدق شعور الآن:",
+                text = "أدق وصف لشعورك:",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 selectedCategory.subFeelings.forEach { sub ->
                     ChipSelect(sub, selectedSubFeeling == sub, MaterialTheme.colorScheme.secondary) {
@@ -458,10 +469,6 @@ private fun ChipSelect(label: String, selected: Boolean, accent: Color, onClick:
     }
 }
 
-/**
- * Compassionate 28-day habit heatmap.
- * Slip days are neutral slate with a gentle amber dot when a return action was taken.
- */
 @Composable
 fun CompassionateHeatmap(
     cells: List<HeatmapDayCell>,
@@ -526,9 +533,6 @@ private fun LegendDot(color: Color, label: String) {
     }
 }
 
-/**
- * Descriptive 7x24 wave/trigger occurrence heatmap (no invented risk score).
- */
 @Composable
 fun DescriptiveRiskHeatmap(
     matrix: List<List<Int>>,
@@ -572,10 +576,6 @@ fun DescriptiveRiskHeatmap(
     }
 }
 
-/**
- * Short calming distraction mini-game for the 20-minute Wave extension.
- * User taps the glowing ripple circle to redirect impulsive loops.
- */
 @Composable
 fun FocusRippleGame(
     onGoalReached: () -> Unit = {},

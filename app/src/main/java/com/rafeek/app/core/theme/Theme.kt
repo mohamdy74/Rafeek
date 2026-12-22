@@ -14,41 +14,40 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Rafeek serene Islamic palette — Dawn teal, warm lantern gold, parchment
-val NightTealBg = Color(0xFF0A1416)
-val NightTealSurface = Color(0xFF122225)
-val NightTealSurfaceHigh = Color(0xFF1A3034)
-val NightTealOutline = Color(0xFF284347)
+// Refined serene Islamic palette — deeper night contrast, richer emerald-teal & lantern gold
+val NightTealBg = Color(0xFF081113)
+val NightTealSurface = Color(0xFF101F22)
+val NightTealSurfaceHigh = Color(0xFF172C30)
+val NightTealOutline = Color(0xFF233B40)
 
-val DawnTeal = Color(0xFF5CC2B0)
-val DawnTealContainer = Color(0xFF153E39)
-val LanternGold = Color(0xFFE6B86A)
-val LanternGoldContainer = Color(0xFF3E3119)
-val GentleTerracotta = Color(0xFFDB8A74)
-val SoftAmber = Color(0xFFD6A85C)
-val MistText = Color(0xFFEDF3F2)
-val MutedMist = Color(0xFF9AB0AC)
+val DawnTeal = Color(0xFF63CCB9)
+val DawnTealContainer = Color(0xFF123B36)
+val LanternGold = Color(0xFFEBC074)
+val LanternGoldContainer = Color(0xFF3A2E17)
+val GentleTerracotta = Color(0xFFE0917B)
+val MistText = Color(0xFFF0F5F4)
+val MutedMist = Color(0xFF9EB5B1)
 
 val ParchmentBg = Color(0xFFF6F2EA)
 val SandSurface = Color(0xFFFFFFFF)
 val SandSurfaceHigh = Color(0xFFECE6DA)
 val SandOutline = Color(0xFFD6CEC0)
-val DeepEmerald = Color(0xFF1A5E57)
-val DeepEmeraldContainer = Color(0xFFD6EAE6)
+val DeepEmerald = Color(0xFF175C54)
+val DeepEmeraldContainer = Color(0xFFD4E9E4)
 val AntiqueGold = Color(0xFFA67827)
 val AntiqueGoldContainer = Color(0xFFF3E4C6)
-val CharcoalInk = Color(0xFF172524)
-val SoftCharcoal = Color(0xFF566B68)
+val CharcoalInk = Color(0xFF162423)
+val SoftCharcoal = Color(0xFF536966)
 
 private val RafeekDarkColorScheme = darkColorScheme(
     primary = DawnTeal,
-    onPrimary = Color(0xFF06201C),
+    onPrimary = Color(0xFF04201C),
     primaryContainer = DawnTealContainer,
-    onPrimaryContainer = Color(0xFFBDF2E7),
+    onPrimaryContainer = Color(0xFFC7F5EC),
     secondary = LanternGold,
     onSecondary = Color(0xFF261C07),
     secondaryContainer = LanternGoldContainer,
-    onSecondaryContainer = Color(0xFFF8E1B4),
+    onSecondaryContainer = Color(0xFFF9E4BC),
     tertiary = GentleTerracotta,
     onTertiary = Color(0xFF2B120C),
     background = NightTealBg,
@@ -58,8 +57,8 @@ private val RafeekDarkColorScheme = darkColorScheme(
     surfaceVariant = NightTealSurfaceHigh,
     onSurfaceVariant = MutedMist,
     outline = NightTealOutline,
-    outlineVariant = Color(0xFF1F363A),
-    error = Color(0xFFE58E7E),
+    outlineVariant = Color(0xFF1A2F33),
+    error = Color(0xFFE88D7D),
     onError = Color(0xFF2D0E09)
 )
 
@@ -90,49 +89,49 @@ private val RafeekTypography = Typography(
     displaySmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 28.sp,
-        lineHeight = 38.sp
+        fontSize = 27.sp,
+        lineHeight = 36.sp
     ),
     headlineMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 32.sp
+        fontSize = 21.sp,
+        lineHeight = 30.sp
     ),
     titleLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 18.sp,
-        lineHeight = 27.sp
+        fontSize = 17.5.sp,
+        lineHeight = 26.sp
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 24.sp
+        fontSize = 15.5.sp,
+        lineHeight = 23.sp
     ),
     bodyLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 24.sp
+        fontSize = 14.5.sp,
+        lineHeight = 23.sp
     ),
     bodyMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
-        fontSize = 13.5.sp,
-        lineHeight = 21.sp
+        fontSize = 13.sp,
+        lineHeight = 20.sp
     ),
     labelLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
-        lineHeight = 20.sp
+        fontSize = 13.5.sp,
+        lineHeight = 19.sp
     ),
     labelMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
+        fontSize = 11.5.sp,
         lineHeight = 16.sp
     )
 )
@@ -141,7 +140,7 @@ private val RafeekShapes = Shapes(
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(18.dp),
     large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(32.dp)
+    extraLarge = RoundedCornerShape(30.dp)
 )
 
 @Composable
