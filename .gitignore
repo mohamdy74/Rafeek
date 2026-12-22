@@ -11,3 +11,4 @@
 *.jks
 *.keystore
 local.env
+!gradle/wrapper/gradle-wrapper.jar
