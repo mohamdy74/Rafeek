@@ -32,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.rafeek.app.core.content.StaticArabicContent
-import com.rafeek.app.core.security.SecurityManager
 import com.rafeek.app.ui.RafeekUiState
 import com.rafeek.app.ui.RafeekViewModel
 import com.rafeek.app.ui.components.SectionCard
@@ -43,28 +42,30 @@ fun PatternsAndInnerChildScreen(
     state: RafeekUiState,
     vm: RafeekViewModel
 ) {
-    var section by remember { mutableStateOf("PATTERNS") } // PATTERNS, INNER_CHILD, MODES
+    var section by remember { mutableStateOf("PATTERNS") }
     var entryCategory by remember { mutableStateOf("IF_THEN") }
     var entryTitle by remember { mutableStateOf("") }
     var entryBody by remember { mutableStateOf("") }
 
-    val toolCategories = listOf(
-        "IF_THEN" to "خطة إذا-فإن",
-        "COMPARISON" to "كاسر مقارنة",
-        "ASSERTIVENESS" to "سلم حزم",
-        "RIZQ" to "قلق رزق",
-        "SMALL_WIN" to "مكسب صغير",
-        "THOUGHT_RECORD" to "سجل أفكار",
-        "ENV_DESIGN" to "تصميم بيئة",
-        "SOCIAL" to "تواصل اجتماعي"
-    )
+    val toolCategories = remember {
+        listOf(
+            "IF_THEN" to "خطة إذا-فإن",
+            "COMPARISON" to "كاسر مقارنة",
+            "ASSERTIVENESS" to "سلم حزم",
+            "RIZQ" to "قلق رزق",
+            "SMALL_WIN" to "مكسب صغير",
+            "THOUGHT_RECORD" to "سجل أفكار",
+            "ENV_DESIGN" to "تصميم بيئة",
+            "SOCIAL" to "تواصل اجتماعي"
+        )
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
+        item(key = "header") {
             Text("الأنماط والطفل الداخلي", style = MaterialTheme.typography.displaySmall)
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -76,8 +77,7 @@ fun PatternsAndInnerChildScreen(
 
         when (section) {
             "PATTERNS" -> {
-                // Relapse Chain Map
-                item {
+                item(key = "chain") {
                     SectionCard {
                         Text("خريطة سلسلة الانتكاس وكسر كل حلقة", style = MaterialTheme.typography.titleLarge)
                         Spacer(Modifier.height(8.dp))
@@ -95,8 +95,7 @@ fun PatternsAndInnerChildScreen(
                     }
                 }
 
-                // Quick builder for If-Then, Comparison breaker, Assertiveness, Rizq, Small Wins
-                item {
+                item(key = "builder") {
                     SectionCard {
                         Text("بنّاء الأدوات الشخصية", style = MaterialTheme.typography.titleLarge)
                         Spacer(Modifier.height(8.dp))
@@ -113,10 +112,7 @@ fun PatternsAndInnerChildScreen(
                             value = entryTitle,
                             onValueChange = { entryTitle = it },
                             label = {
-                                Text(
-                                    if (entryCategory == "IF_THEN") "إذا حدث... (الموقف)"
-                                    else "عنوان قصير"
-                                )
+                                Text(if (entryCategory == "IF_THEN") "إذا حدث... (الموقف)" else "عنوان قصير")
                             },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
@@ -127,10 +123,7 @@ fun PatternsAndInnerChildScreen(
                             value = entryBody,
                             onValueChange = { entryBody = it },
                             label = {
-                                Text(
-                                    if (entryCategory == "IF_THEN") "فإني سأفعل... (البديل العملي)"
-                                    else "التفصيل أو الخطوة العملية"
-                                )
+                                Text(if (entryCategory == "IF_THEN") "فإني سأفعل... (البديل العملي)" else "التفصيل أو الخطوة العملية")
                             },
                             minLines = 2,
                             modifier = Modifier.fillMaxWidth(),
@@ -148,8 +141,7 @@ fun PatternsAndInnerChildScreen(
                     }
                 }
 
-                // Saved entries
-                item {
+                item(key = "saved") {
                     SectionCard {
                         Text("سجلاتك المحفوظة (${state.patternEntries.size})", style = MaterialTheme.typography.titleLarge)
                         Spacer(Modifier.height(6.dp))
@@ -157,6 +149,8 @@ fun PatternsAndInnerChildScreen(
                             Text("أضف أول خطة إذا-فإن أو مكسب صغير لتبدأ مكتبتك الشخصية.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else {
                             state.patternEntries.take(15).forEach { e ->
+                                // Read pre-decrypted body from ViewModel background cache (ZERO UI-thread Keystore IPC!)
+                                val bodyText = state.decryptedPatternBodies[e.id] ?: ""
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -165,7 +159,7 @@ fun PatternsAndInnerChildScreen(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text("${e.category} • ${e.title}", style = MaterialTheme.typography.titleMedium)
                                         Text(
-                                            SecurityManager.decryptLocal(e.bodyEncrypted),
+                                            bodyText,
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -179,8 +173,7 @@ fun PatternsAndInnerChildScreen(
                     }
                 }
 
-                // Boredom / Loneliness alternatives
-                item {
+                item(key = "boredom") {
                     SectionCard {
                         Text("بدائل سريعة للملل والوحدة", style = MaterialTheme.typography.titleLarge)
                         Spacer(Modifier.height(6.dp))
@@ -192,8 +185,7 @@ fun PatternsAndInnerChildScreen(
             }
 
             "INNER_CHILD" -> {
-                // Verified Qur'anic Mercy Verses
-                item {
+                item(key = "verses") {
                     SectionCard(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)) {
                         Text("آيات رحمة وطمأنينة موثقة", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.secondary)
                         Spacer(Modifier.height(8.dp))
@@ -207,8 +199,7 @@ fun PatternsAndInnerChildScreen(
                     }
                 }
 
-                // Unconditional Acceptance Cards
-                item {
+                item(key = "cards") {
                     SectionCard {
                         Text("كروت القبول غير المشروط", style = MaterialTheme.typography.titleLarge)
                         Spacer(Modifier.height(6.dp))
@@ -218,8 +209,7 @@ fun PatternsAndInnerChildScreen(
                     }
                 }
 
-                // Letter to younger self / Safe place / Gentle timeline
-                item {
+                item(key = "letter") {
                     SectionCard {
                         Text("رسالة للنفس الأصغر أو مكان آمن", style = MaterialTheme.typography.titleLarge)
                         Spacer(Modifier.height(6.dp))
@@ -260,7 +250,7 @@ fun PatternsAndInnerChildScreen(
             }
 
             "MODES" -> {
-                item {
+                item(key = "modes") {
                     SectionCard {
                         Text("أوضاع الحياة (تعديل الخطة برفق)", style = MaterialTheme.typography.titleLarge)
                         Spacer(Modifier.height(8.dp))
@@ -287,6 +277,6 @@ fun PatternsAndInnerChildScreen(
             }
         }
 
-        item { Spacer(Modifier.height(80.dp)) }
+        item(key = "bottom_pad") { Spacer(Modifier.height(16.dp)) }
     }
 }

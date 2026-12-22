@@ -26,10 +26,8 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Nightlight
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -37,11 +35,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.rafeek.app.core.content.StaticArabicContent
 import com.rafeek.app.domain.ProtectionWindowConfig
@@ -76,31 +77,36 @@ fun HomeScreen(
     var showDua by remember { mutableStateOf(false) }
     var taskDraft by remember(today.singleFocusTask) { mutableStateOf(today.singleFocusTask) }
     var sleepDraft by remember(today.sleepHours) { mutableFloatStateOf(today.sleepHours ?: 7f) }
-    var moodDraft by remember(today.moodScore) { mutableStateOf(today.moodScore ?: 3) }
+    var moodDraft by remember(today.moodScore) { mutableIntStateOf(today.moodScore ?: 3) }
 
-    val inWindow = ProtectionWindowEngine.isInsideWindow(
-        LocalTime.now().hour,
-        LocalTime.now().minute,
-        ProtectionWindowConfig(
-            enabled = state.prefs.protectionWindowEnabled,
-            startHour = state.prefs.protectionStartHour,
-            startMinute = state.prefs.protectionStartMinute,
-            endHour = state.prefs.protectionEndHour,
-            endMinute = state.prefs.protectionEndMinute
+    val inWindow = remember(state.prefs.protectionWindowEnabled, state.prefs.protectionStartHour, state.prefs.protectionEndHour) {
+        val now = LocalTime.now()
+        ProtectionWindowEngine.isInsideWindow(
+            now.hour,
+            now.minute,
+            ProtectionWindowConfig(
+                enabled = state.prefs.protectionWindowEnabled,
+                startHour = state.prefs.protectionStartHour,
+                startMinute = state.prefs.protectionStartMinute,
+                endHour = state.prefs.protectionEndHour,
+                endMinute = state.prefs.protectionEndMinute
+            )
         )
-    )
-    val activeMode = StaticArabicContent.LIFE_MODES.firstOrNull { it.key == state.prefs.activeLifeMode }
-        ?: StaticArabicContent.LIFE_MODES.first()
-    val unackedTampers = state.tamperEvents.count { !it.acknowledged }
-    val pendingWeaken = state.weakenRequests.count { it.status == "PENDING" }
+    }
+    val activeMode = remember(state.prefs.activeLifeMode) {
+        StaticArabicContent.LIFE_MODES.firstOrNull { it.key == state.prefs.activeLifeMode }
+            ?: StaticArabicContent.LIFE_MODES.first()
+    }
+    val unackedTampers = remember(state.tamperEvents) { state.tamperEvents.count { !it.acknowledged } }
+    val pendingWeaken = remember(state.weakenRequests) { state.weakenRequests.count { it.status == "PENDING" } }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Header
-        item {
+        item(key = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -118,25 +124,35 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Row {
-                    IconButton(onClick = onOpenCompanion) {
-                        Icon(Icons.Rounded.People, contentDescription = "الرفيق", tint = MaterialTheme.colorScheme.primary)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                    ) {
+                        IconButton(onClick = onOpenCompanion) {
+                            Icon(Icons.Rounded.People, contentDescription = "الرفيق", tint = MaterialTheme.colorScheme.primary)
+                        }
                     }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "الإعدادات", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                    ) {
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(Icons.Rounded.Settings, contentDescription = "الإعدادات", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
         }
 
         // Giant Wave Emergency Card
-        item {
+        item(key = "wave_cta") {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(26.dp))
+                    .clip(RoundedCornerShape(24.dp))
                     .clickable(onClick = onOpenWave),
-                shape = RoundedCornerShape(26.dp),
+                shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.primaryContainer
             ) {
                 Box(
@@ -144,12 +160,12 @@ fun HomeScreen(
                         .background(
                             Brush.horizontalGradient(
                                 listOf(
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
+                                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)
                                 )
                             )
                         )
-                        .padding(20.dp)
+                        .padding(horizontal = 20.dp, vertical = 18.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -173,7 +189,7 @@ fun HomeScreen(
                         Spacer(Modifier.size(12.dp))
                         Box(
                             modifier = Modifier
-                                .size(60.dp)
+                                .size(58.dp)
                                 .background(MaterialTheme.colorScheme.primary, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
@@ -181,7 +197,7 @@ fun HomeScreen(
                                 Icons.Rounded.Waves,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier.size(28.dp)
                             )
                         }
                     }
@@ -189,13 +205,14 @@ fun HomeScreen(
             }
         }
 
-        // Calm Growth Tree Visual + No-reset cumulative counters
-        item {
-            SectionCard {
+        // Lush Dawn Olive Tree + Cumulative No-Reset Counters
+        item(key = "growth") {
+            SectionCard(padding = 14.dp) {
                 CalmGrowthVisual(
                     cumulativeDays = state.metrics.cumulativeProtectiveDays,
                     wavesSurvived = state.metrics.totalWavesSurvived
                 )
+                Spacer(Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -219,18 +236,19 @@ fun HomeScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
                     text = "لا يوجد عدّاد يتصفر هنا — كل خطوة صادقة تبقى وتبني جذورك.",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center
                 )
             }
         }
 
-        // Status alerts (Protection window / pending weaken / tamper)
         if (inWindow || pendingWeaken > 0 || unackedTampers > 0) {
-            item {
+            item(key = "alerts") {
                 SectionCard(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)) {
                     if (inWindow) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -259,7 +277,7 @@ fun HomeScreen(
         }
 
         // Morning Renewal & Daily Covenant
-        item {
+        item(key = "morning") {
             SectionCard(modifier = Modifier.animateContentSize()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -271,31 +289,32 @@ fun HomeScreen(
                         Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(
                         checked = today.morningRenewed,
                         onCheckedChange = { vm.updateTodayCheckIn { c -> c.copy(morningRenewed = it) } }
                     )
-                    Text("أجدّد نيتي لله — لليوم فقط، مع الأخذ بالأسباب")
+                    Text("أجدّد نيتي لله — لليوم فقط، مع الأخذ بالأسباب", style = MaterialTheme.typography.bodyLarge)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(
                         checked = today.dailyCovenantSigned,
                         onCheckedChange = { vm.updateTodayCheckIn { c -> c.copy(dailyCovenantSigned = it) } }
                     )
-                    Text("عقد اليوم: عند أول موجة أضغط «موجة دلوقتي» قبل أي قرار")
+                    Text("عقد اليوم: عند أول موجة أضغط «موجة دلوقتي» قبل أي قرار", style = MaterialTheme.typography.bodyLarge)
                 }
                 Text(
                     text = if (showDua) "إخفاء دعاء اليوم" else "اقرأ دعاء الصباح",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable {
                             showDua = !showDua
                             if (showDua) vm.updateTodayCheckIn { c -> c.copy(morningDuaRead = true) }
                         }
-                        .padding(vertical = 6.dp)
+                        .padding(horizontal = 6.dp, vertical = 6.dp)
                 )
                 AnimatedVisibility(visible = showDua) {
                     Text(
@@ -311,8 +330,8 @@ fun HomeScreen(
             }
         }
 
-        // Single Focus Task (Busy day protects)
-        item {
+        // Single Focus Task
+        item(key = "single_task") {
             SectionCard {
                 Text("مهمة واحدة لليوم المشغول", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(4.dp))
@@ -330,7 +349,7 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp)
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -343,36 +362,58 @@ fun HomeScreen(
                                 vm.updateTodayCheckIn { c -> c.copy(singleFocusTask = taskDraft, singleFocusDone = done) }
                             }
                         )
-                        Text("أنجزتها")
+                        Text("أنجزتها", style = MaterialTheme.typography.bodyLarge)
                     }
                     Button(
                         onClick = { vm.updateTodayCheckIn { c -> c.copy(singleFocusTask = taskDraft) } },
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("حفظ")
+                        Text("حفظ المهمة")
                     }
                 }
             }
         }
 
-        // Sleep & Mood + Pre-risk 19:30 check
-        item {
+        // Sleep (sleek dot-free slider!) & Mood + 19:30 pre-risk check
+        item(key = "sleep_mood") {
             SectionCard {
                 Text("النوم والمزاج وفحص المساء", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(8.dp))
-                Text("ساعات النوم الليلة الماضية: ${String.format("%.1f", sleepDraft)} س", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("ساعات النوم الليلة الماضية", style = MaterialTheme.typography.bodyLarge)
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = "${String.format("%.1f", sleepDraft)} س",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
                 Slider(
                     value = sleepDraft,
-                    onValueChange = { sleepDraft = it },
+                    onValueChange = { sleepDraft = (it * 2f).toInt() / 2f },
                     valueRange = 2f..12f,
-                    steps = 19,
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.primary,
+                        activeTrackColor = MaterialTheme.colorScheme.primary,
+                        inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
+                    ),
                     onValueChangeFinished = {
                         vm.updateTodayCheckIn { c -> c.copy(sleepHours = sleepDraft) }
                     }
                 )
-                Text("المزاج العام (1–5):", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(4.dp))
+                Text("المزاج العام (1–5):", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     (1..5).forEach { m ->
                         FilterChip(
                             selected = moodDraft == m,
@@ -380,7 +421,14 @@ fun HomeScreen(
                                 moodDraft = m
                                 vm.updateTodayCheckIn { c -> c.copy(moodScore = m) }
                             },
-                            label = { Text("$m") }
+                            label = {
+                                Text(
+                                    "$m",
+                                    modifier = Modifier.fillMaxWidth(),
+                                    textAlign = TextAlign.Center
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -390,10 +438,14 @@ fun HomeScreen(
                         checked = today.preRiskChecked,
                         onCheckedChange = { vm.updateTodayCheckIn { c -> c.copy(preRiskChecked = it) } }
                     )
-                    Text("فحص 19:30: الشاحن بعيد، خطة الليل جاهزة، الحظر نشط")
+                    Text(
+                        "فحص 19:30: الشاحن بعيد، خطة الليل جاهزة، الحظر نشط",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                 }
                 state.metrics.learnedPeakRiskHour?.let { peak ->
                     val preHour = (peak - 1 + 24) % 24
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = "أكثر ساعة مسجلة لموجاتك: $peak:00 — تنبيه التهيئة مضبوط عند $preHour:15 (قبلها بـ45 دقيقة).",
                         style = MaterialTheme.typography.labelMedium,
@@ -403,19 +455,19 @@ fun HomeScreen(
             }
         }
 
-        // Quick Shortcuts to Inventory, Journey, Companion
-        item {
+        // Polished Quick Action Cards with circular icon badges
+        item(key = "shortcuts") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                QuickActionCard("الجرد المسائي\nوالعميق", Icons.Rounded.EditNote, Modifier.weight(1f), onOpenInventory)
+                QuickActionCard("الجرد\nالمسائي والعميق", Icons.Rounded.EditNote, Modifier.weight(1f), onOpenInventory)
                 QuickActionCard("رحلة\nوكبسولات", Icons.Rounded.AutoStories, Modifier.weight(1f), onOpenJourney)
                 QuickActionCard("الرفيق\nوالتقرير", Icons.Rounded.Favorite, Modifier.weight(1f), onOpenCompanion)
             }
         }
 
-        item { Spacer(Modifier.height(80.dp)) }
+        item(key = "bottom_pad") { Spacer(Modifier.height(16.dp)) }
     }
 }
 
@@ -428,21 +480,30 @@ private fun QuickActionCard(
 ) {
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.height(8.dp))
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center,
                 maxLines = 2
             )
         }

@@ -2,8 +2,12 @@ package com.rafeek.app.ui
 
 import android.app.Application
 import android.content.Intent
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.rafeek.app.blocker.InstalledAppInfo
+import com.rafeek.app.blocker.PermissionHealth
+import com.rafeek.app.blocker.PermissionStatusHelper
 import com.rafeek.app.core.audio.LocalVoiceManager
 import com.rafeek.app.core.content.StaticArabicContent
 import com.rafeek.app.core.data.BlockerRuleEntity
@@ -37,16 +41,19 @@ import com.rafeek.app.domain.WeakenActionType
 import com.rafeek.app.domain.WeakenDelayEngine
 import com.rafeek.app.domain.WeakenRequest
 import com.rafeek.app.guardian.GuardianScheduler
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalDateTime
 
+@Immutable
 data class RafeekUiState(
     val todayKey: String = LocalDate.now().toString(),
     val prefs: UserPrefsState = UserPrefsState(),
@@ -58,7 +65,9 @@ data class RafeekUiState(
     val weakenRequests: List<PendingWeakenRequestEntity> = emptyList(),
     val tamperEvents: List<TamperEventEntity> = emptyList(),
     val patternEntries: List<PatternEntryEntity> = emptyList(),
+    val decryptedPatternBodies: Map<Long, String> = emptyMap(),
     val deepInventory: List<DeepInventoryEntity> = emptyList(),
+    val decryptedDeepAnswers: Map<String, String> = emptyMap(),
     val capsuleProgress: List<CapsuleProgressEntity> = emptyList(),
     val companions: List<CompanionContactEntity> = emptyList(),
     val metrics: CumulativeMetrics = MetricsAndHeatmapEngine.computeCumulativeMetrics(emptyList(), emptyList(), emptyList()),
@@ -76,6 +85,29 @@ class RafeekViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+
+    // Pre-loaded asynchronously off the UI thread to eliminate Blocker tab freeze
+    private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
+    val installedApps: StateFlow<List<InstalledAppInfo>> = _installedApps.asStateFlow()
+
+    private val _permissionHealth = MutableStateFlow(
+        PermissionHealth(false, false, false, false, false)
+    )
+    val permissionHealth: StateFlow<PermissionHealth> = _permissionHealth.asStateFlow()
+
+    init {
+        refreshBlockerEnvironment()
+    }
+
+    fun refreshBlockerEnvironment() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            _permissionHealth.value = PermissionStatusHelper.check(app)
+            if (_installedApps.value.isEmpty()) {
+                _installedApps.value = PermissionStatusHelper.getLaunchableApps(app)
+            }
+        }
+    }
 
     val uiState: StateFlow<RafeekUiState> = combine(
         prefs.state,
@@ -130,6 +162,10 @@ class RafeekViewModel(application: Application) : AndroidViewModel(application) 
         val corr = MetricsAndHeatmapEngine.computeCorrelations(snapshots, waveTs)
         val ranked = MetricsAndHeatmapEngine.rankToolsByEffectiveness(StaticArabicContent.WAVE_TOOLS, waveTs)
 
+        // Decrypt off main thread ONCE per DB update (never inside LazyColumn items!)
+        val decryptedPatterns = patterns.associate { it.id to SecurityManager.decryptLocal(it.bodyEncrypted) }
+        val decryptedDeep = deep.associate { it.promptKey to SecurityManager.decryptLocal(it.answerEncrypted) }
+
         RafeekUiState(
             todayKey = todayKey,
             prefs = p,
@@ -141,7 +177,9 @@ class RafeekViewModel(application: Application) : AndroidViewModel(application) 
             weakenRequests = weakenReqs,
             tamperEvents = tampers,
             patternEntries = patterns,
+            decryptedPatternBodies = decryptedPatterns,
             deepInventory = deep,
+            decryptedDeepAnswers = decryptedDeep,
             capsuleProgress = capsules,
             companions = companions,
             metrics = metrics,
@@ -149,7 +187,9 @@ class RafeekViewModel(application: Application) : AndroidViewModel(application) 
             correlations = corr,
             rankedWaveTools = ranked
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), RafeekUiState())
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), RafeekUiState())
 
     private fun buildDaySnapshots(
         checkIns: List<DailyCheckInEntity>,
@@ -180,6 +220,10 @@ class RafeekViewModel(application: Application) : AndroidViewModel(application) 
 
     fun markActiveToday() = viewModelScope.launch {
         prefs.setLastActiveDate(LocalDate.now().toString())
+    }
+
+    fun setProtectionWindowEnabled(enabled: Boolean) = viewModelScope.launch {
+        prefs.setProtectionWindowEnabled(enabled)
     }
 
     // --- Daily Check-in ---
