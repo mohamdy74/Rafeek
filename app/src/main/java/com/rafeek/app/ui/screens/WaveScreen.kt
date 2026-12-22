@@ -80,6 +80,9 @@ fun WaveScreen(
     var selectedTool by remember(state.rankedWaveTools) { mutableStateOf(state.rankedWaveTools.firstOrNull() ?: "تنفس 4-4-6-2") }
     var postRelief by remember { mutableFloatStateOf(4f) }
     var shortNote by remember { mutableStateOf("") }
+    var painNote by remember { mutableStateOf("") }
+    var voiceNote by remember { mutableStateOf("") }
+    var falsePromise by remember { mutableStateOf("") }
     var showGame by remember { mutableStateOf(false) }
 
     var isRecording by remember { mutableStateOf(false) }
@@ -119,10 +122,30 @@ fun WaveScreen(
         item(key = "header") {
             Text("موجة دلوقتي", style = MaterialTheme.typography.displaySmall)
             Text(
-                "التأجيل إنجاز. 90 ثانية تكفي لكسر الاندفاع وإعادة قرارك ليدك.",
+                "التأجيل إنجاز. 90 ثانية قد تكفي لكسر الاندفاع، وحتى التأجيل وحده إنجاز.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+
+        item(key = "pen_phone") {
+            SectionCard(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)) {
+                Text("قلم وتليفون — فورًا، قبل أي حاجة", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(6.dp))
+                Text("فرّغ الثلاثة ومتشيلش القلم لحد ما تهدأ. وبعدها كلّم إنسان أمين.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(value = painNote, onValueChange = { painNote = it }, label = { Text("الألم الحقيقي دلوقتي إيه؟") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(value = voiceNote, onValueChange = { voiceNote = it }, label = { Text("الصوت الداخلي بيقول إيه؟") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(value = falsePromise, onValueChange = { falsePromise = it }, label = { Text("الوعد الزائف إيه؟") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = { vm.shareTextSystem("سلام يا رفيق، أنا في موجة دلوقتي ومحتاج دقيقتين كلام أو دعوة منك. مش عايز أعديها لوحدي.") },
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    shape = RoundedCornerShape(14.dp)
+                ) { Text("راسل الرفيق دلوقتي — وقت اللهفة") }
+            }
         }
 
         item(key = "orb") {
@@ -292,9 +315,14 @@ fun WaveScreen(
                                 survived = true,
                                 extended = isExtended,
                                 postRelief = postRelief.toInt(),
-                                note = shortNote
+                                note = listOf(
+                                    painNote.takeIf { it.isNotBlank() }?.let { "الألم: $it" },
+                                    voiceNote.takeIf { it.isNotBlank() }?.let { "الصوت: $it" },
+                                    falsePromise.takeIf { it.isNotBlank() }?.let { "الوعد الزائف: $it" },
+                                    shortNote.takeIf { it.isNotBlank() }
+                                ).filterNotNull().joinToString(" | ")
                             )
-                            shortNote = ""
+                            shortNote = ""; painNote = ""; voiceNote = ""; falsePromise = ""
                             secondsLeft = 90
                             totalSeconds = 90
                             isRunning = false

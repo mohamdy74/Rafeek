@@ -75,7 +75,7 @@ fun ProgressScreen(
                 Spacer(Modifier.height(8.dp))
                 val hoursReclaimed = state.metrics.estimatedMinutesReclaimed / 60
                 Text(
-                    "الوقت المسترد التقديري: $hoursReclaimed ساعة (بناءً على ${state.prefs.dailyBaselineMinutes} د/يوم محمي + 20 د/موجة نجت).",
+                    "وقت محمي تقديري تقريبي: $hoursReclaimed ساعة — رقم وصفي للتشجيع لا قياس دقيق، والأهم أيامك الحامية التراكمية اللي مبتتصفرش.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

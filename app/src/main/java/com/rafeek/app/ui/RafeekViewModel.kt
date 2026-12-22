@@ -104,6 +104,10 @@ class RafeekViewModel(application: Application) : AndroidViewModel(application) 
     init {
         refreshBlockerEnvironment()
         viewModelScope.launch {
+            runCatching {
+                prefs.setPrayerSchedule(EgyptPrayerCalculator.calculateForDate(LocalDate.now()))
+                GuardianScheduler.scheduleAllDailyReminders(getApplication())
+            }
             val p = prefs.getOnce()
             if (p.autoCheckUpdates && p.githubRepo.isNotBlank()) {
                 InAppUpdateManager.checkForUpdate(getApplication(), p.githubRepo)

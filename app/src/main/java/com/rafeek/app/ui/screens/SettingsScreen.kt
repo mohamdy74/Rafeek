@@ -87,7 +87,7 @@ fun SettingsScreen(
         item(key = "header") {
             Text("الإعدادات والخصوصية", style = MaterialTheme.typography.displaySmall)
             Text(
-                "كل بيانات التعافي محلية ومشفرة 100%. الاتصال بالإنترنت مخصص فقط لفحص تحديثات GitHub عند تفعيله.",
+                "بياناتك محلية على جهازك، والحساس منها مشفر محليًا. الاتصال بالإنترنت مخصص فقط لفحص تحديثات GitHub عند تفعيله.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary
             )

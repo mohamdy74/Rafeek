@@ -341,6 +341,13 @@ fun HomeScreen(
                     Checkbox(checked = today.morningRenewed, onCheckedChange = { vm.updateTodayCheckIn { c -> c.copy(morningRenewed = it) } })
                     Text("أجدّد نيتي لله — لليوم فقط، مع الأخذ بالأسباب", style = MaterialTheme.typography.bodyLarge)
                 }
+                Text("يا رب ساعدني أبطل النهارده — لليوم فقط.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.secondary)
+                Spacer(Modifier.height(6.dp))
+                Text("أنا جاي منين؟ افتكر خسائرك في: " + StaticArabicContent.LOSS_DOMAINS.joinToString("، ") + " — تذكُّر بلا جلد، عشان متنساش تمن الرجوع.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                Text(StaticArabicContent.ROTATING_REMINDERS[java.time.LocalDate.now().dayOfYear % StaticArabicContent.ROTATING_REMINDERS.size], style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                Text("فحص خماسية الإنذار: " + StaticArabicContent.HALT_CHECK.joinToString(" • ") + " — لو واحدة حاضرة، عالجها الأول.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = today.dailyCovenantSigned, onCheckedChange = { vm.updateTodayCheckIn { c -> c.copy(dailyCovenantSigned = it) } })
                     Text("عقد اليوم: عند أول موجة أضغط «موجة دلوقتي» قبل أي قرار", style = MaterialTheme.typography.bodyLarge)

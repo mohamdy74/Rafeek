@@ -66,6 +66,7 @@ fun BlockerScreen(
     var ruleType by remember { mutableStateOf("SITE") }
     var ruleInput by remember { mutableStateOf("") }
     var showAppPicker by remember { mutableStateOf(false) }
+    var appSearch by remember { mutableStateOf("") }
 
     val pendingRequests = remember(state.weakenRequests) {
         state.weakenRequests.filter { it.status == "PENDING" }
@@ -172,7 +173,7 @@ fun BlockerScreen(
                         Text(if (showAppPicker) "إخفاء قائمة التطبيقات" else "اختر تطبيقات مسموحة أو محظورة")
                     }
                     OutlinedButton(onClick = { PermissionStatusHelper.openDisplaySettingsForGrayscale(context) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                        Text("فتح إعدادات الوضع الرمادي الليلي")
+                        Text("إرشاد: فتح إعدادات العرض لتفعيل الرمادي يدويًا")
                     }
                 }
                 if (showAppPicker) {
@@ -180,7 +181,18 @@ fun BlockerScreen(
                     if (installedApps.isEmpty()) {
                         Text("جارٍ تحميل التطبيقات في الخلفية...", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
-                        installedApps.take(15).forEach { app ->
+                        OutlinedTextField(
+                            value = appSearch,
+                            onValueChange = { appSearch = it },
+                            label = { Text("ابحث عن تطبيق بالاسم أو الحزمة") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        installedApps.filter {
+                            appSearch.isBlank() || it.label.contains(appSearch, true) || it.packageName.contains(appSearch, true)
+                        }.forEach { app ->
                             val isAllowed = app.packageName in state.prefs.allowedPackages
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -230,7 +242,7 @@ fun BlockerScreen(
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                state.blockerRules.take(15).forEach { rule ->
+                state.blockerRules.forEach { rule ->
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,

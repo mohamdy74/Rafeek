@@ -50,7 +50,13 @@ object GuardianScheduler {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             runCatching {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pi)
+                if (android.os.Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pi)
+                } else {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pi)
+                }
+            }.onFailure {
+                runCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pi) }
             }
         }
     }
@@ -77,6 +83,12 @@ class GuardianCheckWorker(
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
+        // إعادة حساب مواقيت الصلاة يوميًا أوفلاين حتى لا تنحرف التذكيرات
+        runCatching {
+            val calc = com.rafeek.app.domain.EgyptPrayerCalculator.calculateForDate(LocalDate.now())
+            UserPreferences(applicationContext).setPrayerSchedule(calc)
+            GuardianScheduler.scheduleAllDailyReminders(applicationContext)
+        }
         val prefs = UserPreferences(applicationContext).getOnce()
         val now = ZonedDateTime.now()
         val hour = now.hour
