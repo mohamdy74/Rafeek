@@ -5,7 +5,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,12 +36,12 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rafeek.app.BuildConfig
+import com.rafeek.app.core.security.SecurityManager
 import com.rafeek.app.core.update.UpdateUiState
-import com.rafeek.app.domain.ProtectionWindowEngine
 import com.rafeek.app.ui.RafeekUiState
 import com.rafeek.app.ui.RafeekViewModel
-import com.rafeek.app.ui.components.SectionCard
 import com.rafeek.app.ui.components.PrayerTimesCard
+import com.rafeek.app.ui.components.SectionCard
 import com.rafeek.app.ui.components.UpdateDownloadBanner
 import kotlinx.coroutines.launch
 import java.io.File
@@ -57,6 +56,9 @@ fun SettingsScreen(
     val updateState by vm.updateState.collectAsStateWithLifecycle()
 
     var pinDraft by remember { mutableStateOf("") }
+    var currentPinCheck by remember { mutableStateOf("") }
+    var pinDisableError by remember { mutableStateOf<String?>(null) }
+    var showDisablePinDialog by remember { mutableStateOf(false) }
     var backupPass by remember { mutableStateOf("") }
     var reasonDraft by remember(state.prefs.reasonCardText) { mutableStateOf(state.prefs.reasonCardText) }
     var repoDraft by remember(state.prefs.githubRepo) { mutableStateOf(state.prefs.githubRepo) }
@@ -82,7 +84,7 @@ fun SettingsScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item(key = "header") {
@@ -144,12 +146,17 @@ fun SettingsScreen(
             }
         }
 
-        // Feature #1: Offline Egypt Prayer Times Calculator & Clean Display Card
+        // Offline Egypt Prayer Times + User Control Toggles
         item(key = "prayer_times") {
-            PrayerTimesCard(
-                schedule = state.prefs.prayerSchedule,
-                onRecalculate = { vm.autoCalculateEgyptPrayerTimes() }
-            )
+            SectionCard {
+                PrayerTimesCard(
+                    schedule = state.prefs.prayerSchedule,
+                    onRecalculate = { vm.autoCalculateEgyptPrayerTimes() }
+                )
+                Spacer(Modifier.height(6.dp))
+                ToggleRow("حساب مواقيت الصلاة تلقائيًا", state.prefs.autoCalcPrayerTimes) { vm.setAutoCalcPrayerTimes(it) }
+                ToggleRow("التوقيت الصيفي لمصر (UTC+3)", state.prefs.egyptDstEnabled) { vm.setEgyptDstEnabled(it) }
+            }
         }
 
         item(key = "appearance") {
@@ -184,7 +191,14 @@ fun SettingsScreen(
                 } else {
                     ToggleRow("فتح بالبصمة", state.prefs.biometricEnabled) { vm.setBiometric(it) }
                     Spacer(Modifier.height(6.dp))
-                    OutlinedButton(onClick = { vm.disablePin() }, shape = RoundedCornerShape(12.dp)) { Text("إيقاف رمز PIN") }
+                    OutlinedButton(
+                        onClick = {
+                            currentPinCheck = ""
+                            pinDisableError = null
+                            showDisablePinDialog = true
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text("إيقاف رمز PIN") }
                 }
             }
         }
@@ -258,6 +272,42 @@ fun SettingsScreen(
         }
 
         item(key = "bottom_pad") { Spacer(Modifier.height(16.dp)) }
+    }
+
+    if (showDisablePinDialog) {
+        AlertDialog(
+            onDismissRequest = { showDisablePinDialog = false },
+            title = { Text("تأكيد رمز PIN الحالي") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = currentPinCheck,
+                        onValueChange = { if (it.length <= 8) { currentPinCheck = it; pinDisableError = null } },
+                        label = { Text("رمز PIN الحالي") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    pinDisableError?.let {
+                        Spacer(Modifier.height(6.dp))
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (SecurityManager.verifyPin(currentPinCheck, state.prefs.pinHash, state.prefs.pinSalt)) {
+                        vm.disablePin()
+                        showDisablePinDialog = false
+                    } else {
+                        pinDisableError = "الرمز الحالي غير صحيح"
+                    }
+                }) { Text("إيقاف القفل") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDisablePinDialog = false }) { Text("إلغاء") }
+            }
+        )
     }
 
     if (confirmWipe) {

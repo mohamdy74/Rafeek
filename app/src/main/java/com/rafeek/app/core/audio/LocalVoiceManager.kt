@@ -20,7 +20,8 @@ class LocalVoiceManager(private val context: Context) {
         stopRecording()
         stopPlaying()
 
-        val file = File(voiceDir(), "${prefix}_${System.currentTimeMillis()}.m4a")
+        val ts = System.currentTimeMillis()
+        val m4aFile = File(voiceDir(), "${prefix}_${ts}.m4a")
         return try {
             val mr = createRecorder()
             mr.setAudioSource(MediaRecorder.AudioSource.MIC)
@@ -28,34 +29,35 @@ class LocalVoiceManager(private val context: Context) {
             mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
             mr.setAudioEncodingBitRate(96_000)
             mr.setAudioSamplingRate(44_100)
-            mr.setOutputFile(file.absolutePath)
+            mr.setOutputFile(m4aFile.absolutePath)
             mr.prepare()
             mr.start()
 
             recorder = mr
-            activeRecordingPath = file.absolutePath
-            Result.success(file.absolutePath)
+            activeRecordingPath = m4aFile.absolutePath
+            Result.success(m4aFile.absolutePath)
         } catch (t: Throwable) {
             // Safe fallback for older/OEM audio HALs that reject 44.1kHz AAC
             runCatching { recorder?.release() }
             recorder = null
-            runCatching { if (file.exists()) file.delete() }
+            runCatching { if (m4aFile.exists()) m4aFile.delete() }
+            val fallbackFile = File(voiceDir(), "${prefix}_${ts}.3gp")
             try {
                 val fallback = createRecorder()
                 fallback.setAudioSource(MediaRecorder.AudioSource.MIC)
                 fallback.setOutputFormat(MediaRecorder.OutputFormat.THREE_GPP)
                 fallback.setAudioEncoder(MediaRecorder.AudioEncoder.AMR_NB)
-                fallback.setOutputFile(file.absolutePath)
+                fallback.setOutputFile(fallbackFile.absolutePath)
                 fallback.prepare()
                 fallback.start()
                 recorder = fallback
-                activeRecordingPath = file.absolutePath
-                Result.success(file.absolutePath)
+                activeRecordingPath = fallbackFile.absolutePath
+                Result.success(fallbackFile.absolutePath)
             } catch (e: Throwable) {
                 runCatching { recorder?.release() }
                 recorder = null
                 activeRecordingPath = null
-                runCatching { if (file.exists()) file.delete() }
+                runCatching { if (fallbackFile.exists()) fallbackFile.delete() }
                 Result.failure(e)
             }
         }
@@ -78,7 +80,6 @@ class LocalVoiceManager(private val context: Context) {
         if (mr != null) {
             runCatching { mr.stop() }
                 .onFailure {
-                    // Recording too short or failed: remove empty file safely
                     path?.let { runCatching { File(it).delete() } }
                 }
             runCatching { mr.release() }

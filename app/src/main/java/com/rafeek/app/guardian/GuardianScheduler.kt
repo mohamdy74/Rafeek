@@ -12,6 +12,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.rafeek.app.core.data.RafeekDatabase
 import com.rafeek.app.core.data.UserPreferences
+import com.rafeek.app.domain.EgyptPrayerCalculator
 import com.rafeek.app.domain.ReminderSchedulerLogic
 import java.time.LocalDate
 import java.time.ZoneId
@@ -83,13 +84,21 @@ class GuardianCheckWorker(
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
-        // إعادة حساب مواقيت الصلاة يوميًا أوفلاين حتى لا تنحرف التذكيرات
-        runCatching {
-            val calc = com.rafeek.app.domain.EgyptPrayerCalculator.calculateForDate(LocalDate.now())
-            UserPreferences(applicationContext).setPrayerSchedule(calc)
-            GuardianScheduler.scheduleAllDailyReminders(applicationContext)
+        val userPrefs = UserPreferences(applicationContext)
+        val currentPrefs = userPrefs.getOnce()
+        // Only recalculate prayer times when user has auto-calc enabled
+        if (currentPrefs.autoCalcPrayerTimes) {
+            runCatching {
+                val tzOffset = if (currentPrefs.egyptDstEnabled) 3.0 else 2.0
+                val calc = EgyptPrayerCalculator.calculateForDate(
+                    date = LocalDate.now(),
+                    timeZoneOffsetHours = tzOffset
+                )
+                userPrefs.setPrayerSchedule(calc)
+                GuardianScheduler.scheduleAllDailyReminders(applicationContext)
+            }
         }
-        val prefs = UserPreferences(applicationContext).getOnce()
+        val prefs = userPrefs.getOnce()
         val now = ZonedDateTime.now()
         val hour = now.hour
 
@@ -106,11 +115,10 @@ class GuardianCheckWorker(
                         "اطمئنان هادئ",
                         "خطوة دقيقة واحدة تكفي اليوم — نرحّب بعودتك دائمًا."
                     )
-                    UserPreferences(applicationContext).setLastAbsencePromptMs(nowMs)
+                    userPrefs.setLastAbsencePromptMs(nowMs)
                 }
             }
         } else if (hour in 10..17 && now.minute < 25) {
-            // Light random daytime check-in
             NotificationHelper.showDiscreetNotification(
                 applicationContext,
                 3002,

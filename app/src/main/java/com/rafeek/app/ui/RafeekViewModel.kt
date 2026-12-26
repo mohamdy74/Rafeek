@@ -102,24 +102,27 @@ class RafeekViewModel(application: Application) : AndroidViewModel(application) 
     val updateState: StateFlow<UpdateUiState> = InAppUpdateManager.state
 
     init {
-        refreshBlockerEnvironment()
+        refreshBlockerEnvironment(forceReloadApps = true)
         viewModelScope.launch {
-            runCatching {
-                prefs.setPrayerSchedule(EgyptPrayerCalculator.calculateForDate(LocalDate.now()))
-                GuardianScheduler.scheduleAllDailyReminders(getApplication())
-            }
             val p = prefs.getOnce()
+            if (p.autoCalcPrayerTimes) {
+                runCatching {
+                    val tzOffset = if (p.egyptDstEnabled) 3.0 else 2.0
+                    prefs.setPrayerSchedule(EgyptPrayerCalculator.calculateForDate(LocalDate.now(), timeZoneOffsetHours = tzOffset))
+                    GuardianScheduler.scheduleAllDailyReminders(getApplication())
+                }
+            }
             if (p.autoCheckUpdates && p.githubRepo.isNotBlank()) {
                 InAppUpdateManager.checkForUpdate(getApplication(), p.githubRepo)
             }
         }
     }
 
-    fun refreshBlockerEnvironment() {
+    fun refreshBlockerEnvironment(forceReloadApps: Boolean = false) {
         viewModelScope.launch(Dispatchers.IO) {
             val app = getApplication<Application>()
             _permissionHealth.value = PermissionStatusHelper.check(app)
-            if (_installedApps.value.isEmpty()) {
+            if (forceReloadApps || _installedApps.value.isEmpty()) {
                 _installedApps.value = PermissionStatusHelper.getLaunchableApps(app)
             }
         }
@@ -239,8 +242,50 @@ class RafeekViewModel(application: Application) : AndroidViewModel(application) 
         prefs.setLastActiveDate(LocalDate.now().toString())
     }
 
+    // --- Full User-Controlled Protection & Cooldown ---
+    fun setBlockerEnabled(enabled: Boolean) = viewModelScope.launch {
+        prefs.setBlockerEnabled(enabled)
+        showToast(if (enabled) "تم تفعيل البلوكر" else "تم إيقاف البلوكر")
+    }
+
     fun setProtectionWindowEnabled(enabled: Boolean) = viewModelScope.launch {
         prefs.setProtectionWindowEnabled(enabled)
+        showToast(if (enabled) "تم تفعيل نافذة وقت الخطر" else "تم إيقاف نافذة وقت الخطر")
+    }
+
+    fun setProtectionWindowMode(mode: String) = viewModelScope.launch {
+        prefs.setProtectionWindowMode(mode)
+        showToast(
+            if (mode == "BLOCKLIST") "الوضع الآن: قفل التطبيقات اللي اخترتها بس"
+            else "الوضع الآن: قفل الكل ماعدا التطبيقات المسموحة"
+        )
+    }
+
+    fun setProtectionWindowTimes(startH: Int, startM: Int, endH: Int, endM: Int) = viewModelScope.launch {
+        prefs.setProtectionWindowTimes(startH, startM, endH, endM)
+        showToast("تم تحديث وقت نافذة الحماية")
+    }
+
+    fun setWeakenDelayHours(hours: Int) = viewModelScope.launch {
+        prefs.setWeakenDelayHours(hours)
+        showToast("مهلة الإيقاف والتعديل الآن: ${WeakenDelayEngine.formatDelayArabic(hours)}")
+    }
+
+    fun setAntiTamperEnabled(enabled: Boolean) = viewModelScope.launch {
+        prefs.setAntiTamperEnabled(enabled)
+        showToast(if (enabled) "تم تفعيل حارس منع الحذف" else "تم إيقاف حارس منع الحذف")
+    }
+
+    fun toggleWindowBlockedPackage(pkg: String, label: String) = viewModelScope.launch {
+        val clean = pkg.trim().lowercase()
+        val cur = prefs.getOnce().windowBlockedPackages.map { it.lowercase() }.toSet()
+        if (clean in cur) {
+            prefs.setWindowBlockedPackages(cur - clean)
+            showToast("تمت إزالة $label من تطبيقات وقت الخطر")
+        } else {
+            prefs.setWindowBlockedPackages(cur + clean)
+            showToast("تمت إضافة $label لقائمة وقت الخطر فورًا")
+        }
     }
 
     // --- In-App Updater ---
@@ -261,8 +306,28 @@ class RafeekViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // --- Egypt Offline Prayer Times ---
+    fun setAutoCalcPrayerTimes(enabled: Boolean) = viewModelScope.launch {
+        prefs.setAutoCalcPrayerTimes(enabled)
+        showToast(if (enabled) "تم تفعيل الحساب التلقائي لمواقيت الصلاة" else "تم إيقاف التعديل التلقائي — مواعيدك اليدوية محفوظة")
+    }
+
+    fun setEgyptDstEnabled(enabled: Boolean) = viewModelScope.launch {
+        prefs.setEgyptDstEnabled(enabled)
+        val calc = EgyptPrayerCalculator.calculateForDate(
+            date = LocalDate.now(),
+            timeZoneOffsetHours = if (enabled) 3.0 else 2.0
+        )
+        prefs.setPrayerSchedule(calc)
+        GuardianScheduler.scheduleAllDailyReminders(getApplication())
+        showToast(if (enabled) "تم ضبط التوقيت الصيفي (UTC+3)" else "تم ضبط التوقيت الشتوي (UTC+2)")
+    }
+
     fun autoCalculateEgyptPrayerTimes() = viewModelScope.launch {
-        val calc = EgyptPrayerCalculator.calculateForDate(LocalDate.now())
+        val p = prefs.getOnce()
+        val calc = EgyptPrayerCalculator.calculateForDate(
+            date = LocalDate.now(),
+            timeZoneOffsetHours = if (p.egyptDstEnabled) 3.0 else 2.0
+        )
         prefs.setPrayerSchedule(calc)
         GuardianScheduler.scheduleAllDailyReminders(getApplication())
         showToast("تم حساب مواقيت الصلاة أوفلاين لمصر وتحديث التذكيرات")
@@ -376,7 +441,19 @@ class RafeekViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun requestWeakenAction(actionType: WeakenActionType, targetValue: String, label: String) = viewModelScope.launch {
-        val req = WeakenDelayEngine.createPendingRequest(actionType, targetValue, label, System.currentTimeMillis())
+        val delayHours = prefs.getOnce().weakenDelayHours
+        if (delayHours <= 0) {
+            executeWeakenActionNow(actionType, targetValue)
+            showToast("تم التنفيذ فورًا (المهلة مضبوطة على: فوري)")
+            return@launch
+        }
+        val req = WeakenDelayEngine.createPendingRequest(
+            actionType = actionType,
+            targetValue = targetValue,
+            label = label,
+            nowMs = System.currentTimeMillis(),
+            delayHours = delayHours
+        )
         dao.insertWeakenRequest(
             PendingWeakenRequestEntity(
                 actionType = req.actionType.name,
@@ -387,14 +464,30 @@ class RafeekViewModel(application: Application) : AndroidViewModel(application) 
                 status = req.status.name
             )
         )
-        showToast("تم تسجيل طلب الإضعاف — ينفّذ بعد 24 ساعة ويظهر في جردك المسائي")
+        showToast("تم تسجيل الطلب — ينفّذ بعد ${WeakenDelayEngine.formatDelayArabic(delayHours)}")
+    }
+
+    private suspend fun executeWeakenActionNow(actionType: WeakenActionType, targetValue: String) {
+        when (actionType) {
+            WeakenActionType.DISABLE_BLOCKER -> prefs.setBlockerEnabled(false)
+            WeakenActionType.REMOVE_BLOCKED_APP -> dao.deleteRuleByValue("APP", targetValue)
+            WeakenActionType.REMOVE_BLOCKED_SITE -> dao.deleteRuleByValue("SITE", targetValue)
+            WeakenActionType.REMOVE_BLOCKED_KEYWORD -> dao.deleteRuleByValue("KEYWORD", targetValue)
+            WeakenActionType.ADD_ALLOWED_APP -> {
+                val cur = prefs.getOnce().allowedPackages + targetValue
+                prefs.setAllowedPackages(cur)
+            }
+            WeakenActionType.SHORTEN_PROTECTION_WINDOW -> prefs.setProtectionWindowEnabled(false)
+            WeakenActionType.DISABLE_DEVICE_ADMIN -> prefs.setAntiTamperEnabled(false)
+            WeakenActionType.UNINSTALL_REQUEST -> Unit
+        }
     }
 
     fun notifyUser(msg: String) = showToast(msg)
 
     fun cancelWeakenRequest(req: PendingWeakenRequestEntity) = viewModelScope.launch {
         dao.updateWeakenRequest(req.copy(status = RequestStatus.CANCELLED.name))
-        showToast("قرار موفق — تم إلغاء طلب الإضعاف وإعادة التفعيل فورًا")
+        showToast("تم إلغاء الطلب وإعادة التفعيل فورًا")
     }
 
     fun cancelPendingWeakenFor(actionType: WeakenActionType, targetValue: String) = viewModelScope.launch {
@@ -420,24 +513,12 @@ class RafeekViewModel(application: Application) : AndroidViewModel(application) 
             status = RequestStatus.valueOf(req.status)
         )
         if (!WeakenDelayEngine.canExecute(domainReq, System.currentTimeMillis())) {
-            showToast("لم تنتهِ مهلة 24 ساعة بعد")
+            showToast("لم تنتهِ المهلة المحددة بعد")
             return@launch
         }
-        when (domainReq.actionType) {
-            WeakenActionType.DISABLE_BLOCKER -> prefs.setBlockerEnabled(false)
-            WeakenActionType.REMOVE_BLOCKED_APP -> dao.deleteRuleByValue("APP", req.targetValue)
-            WeakenActionType.REMOVE_BLOCKED_SITE -> dao.deleteRuleByValue("SITE", req.targetValue)
-            WeakenActionType.REMOVE_BLOCKED_KEYWORD -> dao.deleteRuleByValue("KEYWORD", req.targetValue)
-            WeakenActionType.ADD_ALLOWED_APP -> {
-                val cur = prefs.getOnce().allowedPackages + req.targetValue
-                prefs.setAllowedPackages(cur)
-            }
-            WeakenActionType.SHORTEN_PROTECTION_WINDOW -> prefs.setProtectionWindowEnabled(false)
-            WeakenActionType.DISABLE_DEVICE_ADMIN,
-            WeakenActionType.UNINSTALL_REQUEST -> Unit
-        }
+        executeWeakenActionNow(domainReq.actionType, req.targetValue)
         dao.updateWeakenRequest(req.copy(status = RequestStatus.EXECUTED.name))
-        showToast("تم تنفيذ الطلب بعد انتهاء مهلة 24 ساعة")
+        showToast("تم تنفيذ الطلب بعد انتهاء المهلة")
     }
 
     fun toggleAllowedPackageImmediateRemove(pkg: String) = viewModelScope.launch {

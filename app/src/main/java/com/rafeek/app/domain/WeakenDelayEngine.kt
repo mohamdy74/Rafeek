@@ -7,7 +7,7 @@ enum class WeakenActionType(val labelAr: String) {
     REMOVE_BLOCKED_KEYWORD("حذف كلمة من الحظر"),
     ADD_ALLOWED_APP("إضافة تطبيق لقائمة السماح الليلية"),
     DISABLE_DEVICE_ADMIN("تعطيل حماية الحذف"),
-    SHORTEN_PROTECTION_WINDOW("تقليص نافذة الحماية"),
+    SHORTEN_PROTECTION_WINDOW("إيقاف أو تعديل نافذة الحماية"),
     UNINSTALL_REQUEST("طلب حذف التطبيق")
 }
 
@@ -28,14 +28,26 @@ data class WeakenRequest(
 )
 
 /**
- * Core safety rule from brief:
+ * User-configurable weakening delay engine:
  * - Strengthening rules happens IMMEDIATELY.
- * - Any weakening, disabling, or uninstalling waits a mandatory 24 hours
- *   and is recorded so it shows up in the evening inventory.
+ * - Any weakening, disabling, or uninstalling waits the user-selected cooldown
+ *   (0 = instant, or 1/6/12/24/48 hours) and is recorded for the evening inventory.
  */
 object WeakenDelayEngine {
 
-    const val DELAY_MS: Long = 24L * 60L * 60L * 1000L
+    const val DEFAULT_DELAY_HOURS: Int = 24
+    const val DELAY_MS: Long = DEFAULT_DELAY_HOURS * 60L * 60L * 1000L
+    val PRESET_DELAY_HOURS: List<Int> = listOf(0, 1, 6, 12, 24, 48)
+
+    fun delayMillisForHours(hours: Int): Long = hours.coerceAtLeast(0).toLong() * 60L * 60L * 1000L
+
+    fun formatDelayArabic(hours: Int): String = when {
+        hours <= 0 -> "فوري"
+        hours == 1 -> "ساعة واحدة"
+        hours == 2 -> "ساعتان"
+        hours in 3..10 -> "$hours ساعات"
+        else -> "$hours ساعة"
+    }
 
     fun isStrengtheningAction(actionDescription: String): Boolean {
         return actionDescription.startsWith("ADD_BLOCK_") ||
@@ -48,14 +60,15 @@ object WeakenDelayEngine {
         actionType: WeakenActionType,
         targetValue: String,
         label: String,
-        nowMs: Long
+        nowMs: Long,
+        delayHours: Int = DEFAULT_DELAY_HOURS
     ): WeakenRequest {
         return WeakenRequest(
             actionType = actionType,
             targetValue = targetValue,
             label = label,
             requestedAtMs = nowMs,
-            executeAtMs = nowMs + DELAY_MS,
+            executeAtMs = nowMs + delayMillisForHours(delayHours),
             status = RequestStatus.PENDING
         )
     }

@@ -1,15 +1,24 @@
 package com.rafeek.app.domain
 
+enum class ProtectionWindowMode(val labelAr: String) {
+    /** Only apps explicitly picked by the user are blocked during the window. */
+    BLOCKLIST("قائمة حظر (اختر اللي يقف)"),
+    /** Every app is blocked during the window EXCEPT allowed apps. */
+    ALLOWLIST("قائمة سماح (اقفل الكل ماعدا)")
+}
+
 data class ProtectionWindowConfig(
-    val enabled: Boolean = true,
+    val enabled: Boolean = false,
     val startHour: Int = 20,
     val startMinute: Int = 0,
     val endHour: Int = 3,
     val endMinute: Int = 0,
+    val mode: ProtectionWindowMode = ProtectionWindowMode.BLOCKLIST,
+    val blockedPackages: Set<String> = emptySet(),
     val allowedPackages: Set<String> = DEFAULT_ALLOWED_CANDIDATES
 ) {
     companion object {
-        // Default allowed apps when installed: WhatsApp, Gemini, Muse, Dialer, Clock
+        // Default allowed apps when installed (used in ALLOWLIST mode): WhatsApp, Gemini, Muse, Dialer, Clock
         val DEFAULT_ALLOWED_CANDIDATES: Set<String> = setOf(
             "com.whatsapp",
             "com.whatsapp.w4b",
@@ -84,22 +93,39 @@ object ProtectionWindowEngine {
         if (pkg in launcherPackages) return BlockDecision.Allow
         if (pkg in ProtectionWindowConfig.ALWAYS_SAFE_SYSTEM_PACKAGES) return BlockDecision.Allow
 
+        // Permanent/always-on explicit block rules chosen by user
         if (pkg in explicitBlockedApps.map { it.lowercase() }) {
             return BlockDecision.Block(
-                reasonAr = "التطبيق ده ضمن قائمة الحظر لحمايتك دلوقتي.",
+                reasonAr = "التطبيق ده ضمن قائمة الحظر الدائمة اللي اخترتها.",
                 matchedValue = pkg,
                 ruleKind = "APP"
             )
         }
 
         if (isInsideWindow(hour, minute, config)) {
-            val allAllowed = (config.allowedPackages + explicitAllowedApps).map { it.lowercase() }.toSet()
-            if (pkg !in allAllowed) {
-                return BlockDecision.Block(
-                    reasonAr = "أنت داخل نافذة الحماية الليلية (${formatTime(config.startHour, config.startMinute)}–${formatTime(config.endHour, config.endMinute)}). مسموح فقط بالتطبيقات اللي اخترتها.",
-                    matchedValue = pkg,
-                    ruleKind = "PROTECTION_WINDOW"
-                )
+            val windowRange = "${formatTime(config.startHour, config.startMinute)}–${formatTime(config.endHour, config.endMinute)}"
+            when (config.mode) {
+                ProtectionWindowMode.BLOCKLIST -> {
+                    val allowedLower = explicitAllowedApps.map { it.lowercase() }.toSet()
+                    val blockedLower = config.blockedPackages.map { it.lowercase() }.toSet()
+                    if (pkg in blockedLower && pkg !in allowedLower) {
+                        return BlockDecision.Block(
+                            reasonAr = "التطبيق ده ضمن تطبيقات «وقت الخطر» المحددة منك ($windowRange).",
+                            matchedValue = pkg,
+                            ruleKind = "PROTECTION_WINDOW"
+                        )
+                    }
+                }
+                ProtectionWindowMode.ALLOWLIST -> {
+                    val allAllowed = (config.allowedPackages + explicitAllowedApps).map { it.lowercase() }.toSet()
+                    if (pkg !in allAllowed) {
+                        return BlockDecision.Block(
+                            reasonAr = "أنت داخل نافذة الحماية ($windowRange) بوضع قائمة السماح. مسموح فقط بالتطبيقات اللي اخترتها.",
+                            matchedValue = pkg,
+                            ruleKind = "PROTECTION_WINDOW"
+                        )
+                    }
+                }
             }
         }
 
