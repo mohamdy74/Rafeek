@@ -213,11 +213,11 @@ fun BlockerScreen(
                         checked = state.prefs.antiTamperEnabled,
                         onCheckedChange = { enable ->
                             if (enable) {
-                                vm.cancelPendingWeakenFor(WeakenActionType.DISABLE_DEVICE_ADMIN, "anti_tamper")
+                                vm.cancelPendingWeakenFor(WeakenActionType.DISABLE_ANTI_TAMPER, "anti_tamper")
                                 vm.setAntiTamperEnabled(true)
                             } else {
                                 vm.requestWeakenAction(
-                                    WeakenActionType.DISABLE_DEVICE_ADMIN,
+                                    WeakenActionType.DISABLE_ANTI_TAMPER,
                                     "anti_tamper",
                                     "إيقاف حارس منع الحذف"
                                 )
@@ -251,9 +251,11 @@ fun BlockerScreen(
                             label = req.label,
                             requestedAtMs = req.requestedAtMs,
                             executeAtMs = req.executeAtMs,
+                            requestedElapsedMs = req.requestedElapsedMs,
+                            executeElapsedMs = req.executeElapsedMs,
                             status = RequestStatus.valueOf(req.status)
                         )
-                        val rem = WeakenDelayEngine.remainingMillis(domainReq, nowMs)
+                        val rem = WeakenDelayEngine.remainingMillis(domainReq, nowMs, android.os.SystemClock.elapsedRealtime())
                         Surface(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                             shape = RoundedCornerShape(14.dp),
@@ -277,7 +279,7 @@ fun BlockerScreen(
                                         Spacer(Modifier.size(4.dp))
                                         Text("إلغاء الإيقاف والتفعيل")
                                     }
-                                    if (WeakenDelayEngine.canExecute(domainReq, nowMs)) {
+                                    if (WeakenDelayEngine.canExecute(domainReq, nowMs, android.os.SystemClock.elapsedRealtime())) {
                                         OutlinedButton(
                                             onClick = { vm.executeWeakenRequestIfReady(req) },
                                             shape = RoundedCornerShape(10.dp)

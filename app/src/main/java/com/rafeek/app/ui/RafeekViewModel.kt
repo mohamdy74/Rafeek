@@ -2,6 +2,7 @@ package com.rafeek.app.ui
 
 import android.app.Application
 import android.content.Intent
+import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -34,6 +35,7 @@ import com.rafeek.app.domain.DescriptiveCorrelations
 import com.rafeek.app.domain.EgyptPrayerCalculator
 import com.rafeek.app.domain.HeatmapDayCell
 import com.rafeek.app.domain.MetricsAndHeatmapEngine
+import com.rafeek.app.domain.ProtectionWindowMode
 import com.rafeek.app.domain.PrayerScheduleConfig
 import com.rafeek.app.domain.ReportBuilder
 import com.rafeek.app.domain.ReportFieldOptions
@@ -243,45 +245,103 @@ class RafeekViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // --- Full User-Controlled Protection & Cooldown ---
+    // Strengthening (enable/add/raise delay/widen window) is instant.
+    // EVERY weakening (disable/remove/lower delay/narrow window) goes through
+    // requestWeakenInternal and waits the CURRENT delay. No instant path remains.
     fun setBlockerEnabled(enabled: Boolean) = viewModelScope.launch {
-        prefs.setBlockerEnabled(enabled)
-        showToast(if (enabled) "تم تفعيل البلوكر" else "تم إيقاف البلوكر")
+        if (enabled) {
+            prefs.setBlockerEnabled(true)
+            showToast("تم تفعيل البلوكر")
+        } else {
+            requestWeakenInternal(WeakenActionType.DISABLE_BLOCKER, "blocker", "إيقاف البلوكر بالكامل")
+        }
     }
 
     fun setProtectionWindowEnabled(enabled: Boolean) = viewModelScope.launch {
-        prefs.setProtectionWindowEnabled(enabled)
-        showToast(if (enabled) "تم تفعيل نافذة وقت الخطر" else "تم إيقاف نافذة وقت الخطر")
+        if (enabled) {
+            prefs.setProtectionWindowEnabled(true)
+            showToast("تم تفعيل نافذة وقت الخطر")
+        } else {
+            requestWeakenInternal(
+                WeakenActionType.SHORTEN_PROTECTION_WINDOW, "window", "إيقاف نافذة وقت الخطر"
+            )
+        }
     }
 
     fun setProtectionWindowMode(mode: String) = viewModelScope.launch {
-        prefs.setProtectionWindowMode(mode)
-        showToast(
-            if (mode == "BLOCKLIST") "الوضع الآن: قفل التطبيقات اللي اخترتها بس"
-            else "الوضع الآن: قفل الكل ماعدا التطبيقات المسموحة"
-        )
+        val current = prefs.getOnce().protectionWindowMode
+        // ALLOWLIST (block everything except allowed) is stronger than BLOCKLIST.
+        val weakening = current == ProtectionWindowMode.ALLOWLIST.name &&
+            mode == ProtectionWindowMode.BLOCKLIST.name
+        if (weakening) {
+            requestWeakenInternal(
+                WeakenActionType.CHANGE_PROTECTION_WINDOW, "mode:$mode",
+                "تخفيف وضع نافذة الحماية إلى قائمة حظر"
+            )
+        } else {
+            prefs.setProtectionWindowMode(mode)
+            showToast(
+                if (mode == "BLOCKLIST") "الوضع الآن: قفل التطبيقات اللي اخترتها بس"
+                else "الوضع الآن: قفل الكل ماعدا التطبيقات المسموحة"
+            )
+        }
     }
 
     fun setProtectionWindowTimes(startH: Int, startM: Int, endH: Int, endM: Int) = viewModelScope.launch {
-        prefs.setProtectionWindowTimes(startH, startM, endH, endM)
-        showToast("تم تحديث وقت نافذة الحماية")
+        val p = prefs.getOnce()
+        val weakening = p.protectionWindowEnabled && WeakenDelayEngine.windowChangeIsWeakening(
+            oldStartMin = p.protectionStartHour * 60 + p.protectionStartMinute,
+            oldEndMin = p.protectionEndHour * 60 + p.protectionEndMinute,
+            newStartMin = startH * 60 + startM,
+            newEndMin = endH * 60 + endM
+        )
+        if (weakening) {
+            requestWeakenInternal(
+                WeakenActionType.CHANGE_PROTECTION_WINDOW,
+                "times:$startH:$startM-$endH:$endM",
+                "تعديل وقت نافذة الحماية"
+            )
+        } else {
+            prefs.setProtectionWindowTimes(startH, startM, endH, endM)
+            showToast("تم تحديث وقت نافذة الحماية")
+        }
     }
 
     fun setWeakenDelayHours(hours: Int) = viewModelScope.launch {
-        prefs.setWeakenDelayHours(hours)
-        showToast("مهلة الإيقاف والتعديل الآن: ${WeakenDelayEngine.formatDelayArabic(hours)}")
+        val current = prefs.getOnce().weakenDelayHours
+        val target = hours.coerceAtLeast(0)
+        if (WeakenDelayEngine.delayChangeIsWeakening(current, target)) {
+            // Lowering the delay is itself weakening: it waits the CURRENT delay.
+            requestWeakenInternal(
+                WeakenActionType.REDUCE_DELAY, target.toString(),
+                "تقليل مهلة الإيقاف والتعديل إلى ${WeakenDelayEngine.formatDelayArabic(target)}"
+            )
+        } else {
+            prefs.setWeakenDelayHours(target)
+            showToast("مهلة الإيقاف والتعديل الآن: ${WeakenDelayEngine.formatDelayArabic(target)}")
+        }
     }
 
     fun setAntiTamperEnabled(enabled: Boolean) = viewModelScope.launch {
-        prefs.setAntiTamperEnabled(enabled)
-        showToast(if (enabled) "تم تفعيل حارس منع الحذف" else "تم إيقاف حارس منع الحذف")
+        if (enabled) {
+            prefs.setAntiTamperEnabled(true)
+            showToast("تم تفعيل حارس منع الحذف")
+        } else {
+            requestWeakenInternal(
+                WeakenActionType.DISABLE_ANTI_TAMPER, "anti_tamper", "إيقاف حارس منع الحذف"
+            )
+        }
     }
 
     fun toggleWindowBlockedPackage(pkg: String, label: String) = viewModelScope.launch {
         val clean = pkg.trim().lowercase()
         val cur = prefs.getOnce().windowBlockedPackages.map { it.lowercase() }.toSet()
         if (clean in cur) {
-            prefs.setWindowBlockedPackages(cur - clean)
-            showToast("تمت إزالة $label من تطبيقات وقت الخطر")
+            // Removing from the danger-window block list weakens: gated.
+            requestWeakenInternal(
+                WeakenActionType.REMOVE_WINDOW_BLOCKED_APP, clean,
+                "إزالة $label من تطبيقات وقت الخطر"
+            )
         } else {
             prefs.setWindowBlockedPackages(cur + clean)
             showToast("تمت إضافة $label لقائمة وقت الخطر فورًا")
@@ -440,19 +500,36 @@ class RafeekViewModel(application: Application) : AndroidViewModel(application) 
         showToast(if (added > 0) "تم تفعيل «${preset.titleAr}» ($added قاعدة جديدة)" else "القالب مفعّل بالفعل")
     }
 
-    fun requestWeakenAction(actionType: WeakenActionType, targetValue: String, label: String) = viewModelScope.launch {
+    fun requestWeakenAction(actionType: WeakenActionType, targetValue: String, label: String) =
+        viewModelScope.launch { requestWeakenInternal(actionType, targetValue, label) }
+
+    private suspend fun requestWeakenInternal(
+        actionType: WeakenActionType,
+        targetValue: String,
+        label: String
+    ) {
         val delayHours = prefs.getOnce().weakenDelayHours
         if (delayHours <= 0) {
             executeWeakenActionNow(actionType, targetValue)
             showToast("تم التنفيذ فورًا (المهلة مضبوطة على: فوري)")
-            return@launch
+            return
+        }
+        // One pending request per action+target; re-tapping does not stack or reset it.
+        val alreadyPending = dao.getAllWeakenRequestsOnce().any {
+            it.status == RequestStatus.PENDING.name &&
+                it.actionType == actionType.name && it.targetValue == targetValue
+        }
+        if (alreadyPending) {
+            showToast("الطلب مسجل بالفعل — ينفّذ بعد ${WeakenDelayEngine.formatDelayArabic(delayHours)} من وقت تسجيله")
+            return
         }
         val req = WeakenDelayEngine.createPendingRequest(
             actionType = actionType,
             targetValue = targetValue,
             label = label,
             nowMs = System.currentTimeMillis(),
-            delayHours = delayHours
+            delayHours = delayHours,
+            nowElapsedMs = SystemClock.elapsedRealtime()
         )
         dao.insertWeakenRequest(
             PendingWeakenRequestEntity(
@@ -461,10 +538,18 @@ class RafeekViewModel(application: Application) : AndroidViewModel(application) 
                 label = req.label,
                 requestedAtMs = req.requestedAtMs,
                 executeAtMs = req.executeAtMs,
+                requestedElapsedMs = req.requestedElapsedMs,
+                executeElapsedMs = req.executeElapsedMs,
                 status = req.status.name
             )
         )
-        showToast("تم تسجيل الطلب — ينفّذ بعد ${WeakenDelayEngine.formatDelayArabic(delayHours)}")
+        showToast(
+            if (actionType == WeakenActionType.REDUCE_DELAY) {
+                "تقليل المهلة طلب إضعاف — هيتطبق بعد المهلة الحالية (${WeakenDelayEngine.formatDelayArabic(delayHours)})، مش فورًا"
+            } else {
+                "تم تسجيل الطلب — ينفّذ بعد ${WeakenDelayEngine.formatDelayArabic(delayHours)}"
+            }
+        )
     }
 
     private suspend fun executeWeakenActionNow(actionType: WeakenActionType, targetValue: String) {
@@ -478,7 +563,26 @@ class RafeekViewModel(application: Application) : AndroidViewModel(application) 
                 prefs.setAllowedPackages(cur)
             }
             WeakenActionType.SHORTEN_PROTECTION_WINDOW -> prefs.setProtectionWindowEnabled(false)
-            WeakenActionType.DISABLE_DEVICE_ADMIN -> prefs.setAntiTamperEnabled(false)
+            WeakenActionType.DISABLE_DEVICE_ADMIN,
+            WeakenActionType.DISABLE_ANTI_TAMPER -> prefs.setAntiTamperEnabled(false)
+            WeakenActionType.REDUCE_DELAY ->
+                targetValue.toIntOrNull()?.let { prefs.setWeakenDelayHours(it) }
+            WeakenActionType.REMOVE_WINDOW_BLOCKED_APP -> {
+                val cur = prefs.getOnce().windowBlockedPackages
+                    .map { it.lowercase() }.toSet()
+                prefs.setWindowBlockedPackages(cur - targetValue.lowercase())
+            }
+            WeakenActionType.CHANGE_PROTECTION_WINDOW -> when {
+                targetValue.startsWith("mode:") ->
+                    prefs.setProtectionWindowMode(targetValue.removePrefix("mode:"))
+                targetValue.startsWith("times:") -> {
+                    val parts = targetValue.removePrefix("times:")
+                        .split("-", ":").mapNotNull { it.toIntOrNull() }
+                    if (parts.size == 4) {
+                        prefs.setProtectionWindowTimes(parts[0], parts[1], parts[2], parts[3])
+                    }
+                }
+            }
             WeakenActionType.UNINSTALL_REQUEST -> Unit
         }
     }
@@ -510,9 +614,14 @@ class RafeekViewModel(application: Application) : AndroidViewModel(application) 
             label = req.label,
             requestedAtMs = req.requestedAtMs,
             executeAtMs = req.executeAtMs,
+            requestedElapsedMs = req.requestedElapsedMs,
+            executeElapsedMs = req.executeElapsedMs,
             status = RequestStatus.valueOf(req.status)
         )
-        if (!WeakenDelayEngine.canExecute(domainReq, System.currentTimeMillis())) {
+        if (!WeakenDelayEngine.canExecute(
+                domainReq, System.currentTimeMillis(), SystemClock.elapsedRealtime()
+            )
+        ) {
             showToast("لم تنتهِ المهلة المحددة بعد")
             return@launch
         }

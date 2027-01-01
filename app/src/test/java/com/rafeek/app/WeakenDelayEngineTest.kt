@@ -75,4 +75,96 @@ class WeakenDelayEngineTest {
         assertEquals(1, res.size)
         assertEquals("1", res.first().label)
     }
+
+    @Test
+    fun delayDecreaseIsWeakeningIncreaseIsInstant() {
+        assertTrue(WeakenDelayEngine.delayChangeIsWeakening(24, 0))   // «فوري» gated
+        assertTrue(WeakenDelayEngine.delayChangeIsWeakening(24, 12))
+        assertFalse(WeakenDelayEngine.delayChangeIsWeakening(24, 48)) // raise = instant
+        assertFalse(WeakenDelayEngine.delayChangeIsWeakening(24, 24))
+        assertFalse(WeakenDelayEngine.delayChangeIsWeakening(0, 24))
+    }
+
+    @Test
+    fun reduceDelayRequestWaitsCurrentDelay() {
+        val now = 1_700_000_000_000L
+        val elapsed = 5_000_000L
+        val req = WeakenDelayEngine.createPendingRequest(
+            WeakenActionType.REDUCE_DELAY, "0", "تقليل المهلة",
+            nowMs = now, delayHours = 24, nowElapsedMs = elapsed
+        )
+        assertFalse(WeakenDelayEngine.canExecute(req, now, elapsed))
+        assertTrue(
+            WeakenDelayEngine.canExecute(
+                req, now + WeakenDelayEngine.DELAY_MS, elapsed + WeakenDelayEngine.DELAY_MS
+            )
+        )
+    }
+
+    @Test
+    fun clockAdvanceDoesNotUnlockRequest() {
+        val now = 1_700_000_000_000L
+        val elapsed = 5_000_000L
+        val req = WeakenDelayEngine.createPendingRequest(
+            WeakenActionType.DISABLE_BLOCKER, "blocker", "إيقاف",
+            nowMs = now, delayHours = 24, nowElapsedMs = elapsed
+        )
+        // Wall clock jumped 7 days, only 1 real hour passed: still locked.
+        val jumpedWall = now + 7 * WeakenDelayEngine.DELAY_MS
+        assertFalse(WeakenDelayEngine.canExecute(req, jumpedWall, elapsed + 3_600_000L))
+        // Remaining reflects real elapsed time, not the jumped wall clock.
+        assertEquals(
+            WeakenDelayEngine.DELAY_MS - 3_600_000L,
+            WeakenDelayEngine.remainingMillis(req, jumpedWall, elapsed + 3_600_000L)
+        )
+        // Anchored request with no elapsed supplied fails closed.
+        assertFalse(WeakenDelayEngine.canExecute(req, jumpedWall))
+    }
+
+    @Test
+    fun elapsedReachedUnlocksEvenIfWallClockMovedBack() {
+        val now = 1_700_000_000_000L
+        val elapsed = 5_000_000L
+        val req = WeakenDelayEngine.createPendingRequest(
+            WeakenActionType.DISABLE_BLOCKER, "blocker", "إيقاف",
+            nowMs = now, delayHours = 1, nowElapsedMs = elapsed
+        )
+        // Both must pass: wall deadline reached AND elapsed deadline reached.
+        assertTrue(WeakenDelayEngine.canExecute(req, now + 3_600_000L, elapsed + 3_600_000L))
+        assertFalse(WeakenDelayEngine.canExecute(req, now + 3_600_000L, elapsed + 3_599_999L))
+    }
+
+    @Test
+    fun rebootRestartsMonotonicWait() {
+        val now = 1_700_000_000_000L
+        val elapsedBeforeReboot = 500_000_000L
+        val req = WeakenDelayEngine.createPendingRequest(
+            WeakenActionType.DISABLE_BLOCKER, "blocker", "إيقاف",
+            nowMs = now, delayHours = 24, nowElapsedMs = elapsedBeforeReboot
+        )
+        val wallAfter = now + WeakenDelayEngine.DELAY_MS
+        // Rebooted: elapsed reset to 1h since boot -> full delay must pass again.
+        assertFalse(WeakenDelayEngine.canExecute(req, wallAfter, 3_600_000L))
+        assertTrue(WeakenDelayEngine.canExecute(req, wallAfter, WeakenDelayEngine.DELAY_MS))
+    }
+
+    @Test
+    fun legacyRequestWithoutAnchorUsesWallClock() {
+        val now = 1_700_000_000_000L
+        val req = WeakenDelayEngine.createPendingRequest(
+            WeakenActionType.DISABLE_BLOCKER, "blocker", "إيقاف", nowMs = now
+        )
+        assertFalse(WeakenDelayEngine.canExecute(req, now))
+        assertTrue(WeakenDelayEngine.canExecute(req, now + WeakenDelayEngine.DELAY_MS))
+    }
+
+    @Test
+    fun windowNarrowOrShiftWeakensWidenStrengthens() {
+        // 20:00-03:00 old window
+        assertTrue(WeakenDelayEngine.windowChangeIsWeakening(1200, 180, 1320, 180))  // later start
+        assertTrue(WeakenDelayEngine.windowChangeIsWeakening(1200, 180, 1200, 60))   // earlier end
+        assertTrue(WeakenDelayEngine.windowChangeIsWeakening(1200, 180, 1260, 240))  // shifted
+        assertFalse(WeakenDelayEngine.windowChangeIsWeakening(1200, 180, 1140, 240)) // widened
+        assertFalse(WeakenDelayEngine.windowChangeIsWeakening(1200, 180, 1200, 180)) // same
+    }
 }

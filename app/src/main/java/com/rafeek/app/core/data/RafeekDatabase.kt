@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -18,13 +20,27 @@ import androidx.room.RoomDatabase
         CapsuleProgressEntity::class,
         CompanionContactEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class RafeekDatabase : RoomDatabase() {
     abstract fun dao(): RafeekDao
 
     companion object {
+        /** v1 -> v2: monotonic elapsed anchor on weaken requests. No destructive fallback. */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE pending_weaken_requests " +
+                        "ADD COLUMN requestedElapsedMs INTEGER NOT NULL DEFAULT -1"
+                )
+                db.execSQL(
+                    "ALTER TABLE pending_weaken_requests " +
+                        "ADD COLUMN executeElapsedMs INTEGER NOT NULL DEFAULT -1"
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: RafeekDatabase? = null
 
@@ -34,7 +50,7 @@ abstract class RafeekDatabase : RoomDatabase() {
                     context.applicationContext,
                     RafeekDatabase::class.java,
                     "rafeek_local.db"
-                ).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2).build().also { INSTANCE = it }
             }
         }
     }

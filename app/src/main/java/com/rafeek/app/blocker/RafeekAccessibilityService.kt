@@ -3,6 +3,7 @@ package com.rafeek.app.blocker
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.rafeek.app.core.data.BlockerRuleEntity
@@ -77,6 +78,16 @@ class RafeekAccessibilityService : AccessibilityService() {
         "مشرفي الأجهزة"
     )
 
+    private val accessibilityHints = listOf(
+        "accessibilitysettings",
+        "accessibility_settings",
+        "accessibility settings",
+        "installed accessibility",
+        "إمكانية الوصول",
+        "سهولة الوصول",
+        "الخدمات المثبتة"
+    )
+
     private val uninstallHints = listOf(
         "uninstalleractivity",
         "uninstall",
@@ -147,13 +158,23 @@ class RafeekAccessibilityService : AccessibilityService() {
                     fullText.contains("rafeek") ||
                     fullText.contains(packageName.lowercase())
                 val tryingUninstallRafeek = referencesRafeek && uninstallHints.any { fullText.contains(it) }
+                // Guard the Accessibility settings screens themselves: turning this
+                // service off there kills the blocker. Only acts while the service is
+                // running, so first-time enabling is never blocked. Narrowed to the
+                // accessibility settings activity, or accessibility text naming Rafeek.
+                val tryingAccessibilityOff =
+                    className.contains("accessibility") ||
+                        (referencesRafeek && accessibilityHints.any { fullText.contains(it) })
 
-                if (tryingDeviceAdmin || tryingUninstallRafeek) {
+                if (tryingDeviceAdmin || tryingUninstallRafeek || tryingAccessibilityOff) {
                     val weakenList = cachedWeakenList
                     val allowedByCooldown = prefs.weakenDelayHours <= 0 || weakenList.any { req ->
                         val type = runCatching { WeakenActionType.valueOf(req.actionType) }.getOrNull()
                         val status = runCatching { RequestStatus.valueOf(req.status) }.getOrNull()
-                        if (type != WeakenActionType.DISABLE_DEVICE_ADMIN && type != WeakenActionType.UNINSTALL_REQUEST) {
+                        if (type != WeakenActionType.DISABLE_DEVICE_ADMIN &&
+                            type != WeakenActionType.DISABLE_ANTI_TAMPER &&
+                            type != WeakenActionType.UNINSTALL_REQUEST
+                        ) {
                             return@any false
                         }
                         if (status == null) return@any false
@@ -164,9 +185,13 @@ class RafeekAccessibilityService : AccessibilityService() {
                             label = req.label,
                             requestedAtMs = req.requestedAtMs,
                             executeAtMs = req.executeAtMs,
+                            requestedElapsedMs = req.requestedElapsedMs,
+                            executeElapsedMs = req.executeElapsedMs,
                             status = status
                         )
-                        status == RequestStatus.EXECUTED || WeakenDelayEngine.canExecute(domain, now)
+                        status == RequestStatus.EXECUTED || WeakenDelayEngine.canExecute(
+                            domain, now, SystemClock.elapsedRealtime()
+                        )
                     }
 
                     if (!allowedByCooldown) {
@@ -174,6 +199,7 @@ class RafeekAccessibilityService : AccessibilityService() {
                         val pending = weakenList.firstOrNull {
                             it.status == RequestStatus.PENDING.name &&
                                 (it.actionType == WeakenActionType.DISABLE_DEVICE_ADMIN.name ||
+                                    it.actionType == WeakenActionType.DISABLE_ANTI_TAMPER.name ||
                                     it.actionType == WeakenActionType.UNINSTALL_REQUEST.name)
                         }
                         val remainingLabel = if (pending != null) {
@@ -182,11 +208,18 @@ class RafeekAccessibilityService : AccessibilityService() {
                         } else {
                             "قدّم طلب إضعاف من داخل شاشة الحماية وانتظر مهلة $delayLabel أولًا."
                         }
-                        val kind = if (tryingDeviceAdmin) "DEVICE_ADMIN_BLOCK" else "UNINSTALL_BLOCK"
-                        val reason = if (tryingDeviceAdmin) {
-                            "صفحة مسؤول الجهاز محمية لحين انتهاء مهلة $delayLabel.\n$remainingLabel"
-                        } else {
-                            "لا يمكن حذف أو تعطيل رفيق قبل انتهاء مهلة $delayLabel.\n$remainingLabel"
+                        val kind = when {
+                            tryingDeviceAdmin -> "DEVICE_ADMIN_BLOCK"
+                            tryingAccessibilityOff -> "ACCESSIBILITY_BLOCK"
+                            else -> "UNINSTALL_BLOCK"
+                        }
+                        val reason = when {
+                            tryingDeviceAdmin ->
+                                "صفحة مسؤول الجهاز محمية لحين انتهاء مهلة $delayLabel.\n$remainingLabel"
+                            tryingAccessibilityOff ->
+                                "إيقاف خدمة إمكانية الوصول بيوقف الحماية كلها، فهي محمية لحين انتهاء مهلة $delayLabel.\n$remainingLabel"
+                            else ->
+                                "لا يمكن حذف أو تعطيل رفيق قبل انتهاء مهلة $delayLabel.\n$remainingLabel"
                         }
                         performGlobalAction(GLOBAL_ACTION_BACK)
                         triggerShieldAsync(

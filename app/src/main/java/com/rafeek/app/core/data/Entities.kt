@@ -75,6 +75,9 @@ data class PendingWeakenRequestEntity(
     val label: String,
     val requestedAtMs: Long,
     val executeAtMs: Long,
+    // Monotonic anchor (SystemClock.elapsedRealtime); -1 = legacy row without anchor.
+    val requestedElapsedMs: Long = -1L,
+    val executeElapsedMs: Long = -1L,
     val status: String = "PENDING" // PENDING, CANCELLED, EXECUTED
 )
 
